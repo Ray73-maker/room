@@ -5,6 +5,16 @@
   "type": "module",
   "description": "웹 브라우저에서 1인칭으로 걸어 다니는 3D 방",
   "scripts": {
+    "dev": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "build:single": "node tools/build.mjs --single",
+    "capture": "node tools/capture.mjs",
     "test": "node --test"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

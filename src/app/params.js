@@ -1,0 +1,105 @@
+// 주소 뒤에 붙이는 값(URL 매개변수)을 읽어요. 화면이나 three에 기대지 않아서 Node에서 바로 시험할 수 있어요.
+//
+//   t=HH:MM            오늘(한국 표준시) 그 시각        t=2026-12-02T16:45   그 날짜 그 시각(한국 표준시)
+//   date=YYYY-MM-DD    t=HH:MM과 함께 쓰는 날짜         speed=N              시간 배속
+//   cam=<자리 이름>     찍는 자리에서 시작               capture=1            화면 찍기 모드
+//   hud=0              화면 위 글 숨김                  debug=1              진단 화면
+//   q=low|mid|high     품질 단계                        dpr=N                화소 배율
+//   lights=on|off      조명 전부 켬/끔                  door=open|closed     사이 문
+
+import { kstDate, kstParts } from '../sun.js';
+
+const TIME_RE = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/;
+const DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
+
+function validDate(y, m, d) {
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const p = kstParts(kstDate(y, m, d, 12));
+  return p.year === y && p.month === m && p.day === d;
+}
+
+/**
+ * t, date 값을 순간(Date)으로 바꿔요. 값이 없거나 틀리면 null이에요.
+ * @param {string|null} t 'HH:MM' 또는 'YYYY-MM-DDTHH:MM' (한국 표준시)
+ * @param {string|null} date 'YYYY-MM-DD' (t가 'HH:MM'일 때만 써요)
+ * @param {Date} now 오늘 날짜를 정할 기준 순간
+ */
+export function parseTime(t, date = null, now = new Date()) {
+  if (t == null || t === '') return null;
+  let datePart = date;
+  let timePart = String(t).trim();
+  const split = timePart.split(/[T ]/);
+  if (split.length === 2) {
+    [datePart, timePart] = split;
+  } else if (split.length !== 1) {
+    return null;
+  }
+
+  const tm = TIME_RE.exec(timePart);
+  if (!tm) return null;
+  const hour = Number(tm[1]);
+  const minute = Number(tm[2]);
+  const second = tm[3] ? Number(tm[3]) : 0;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+
+  let year, month, day;
+  if (datePart) {
+    const dm = DATE_RE.exec(String(datePart).trim());
+    if (!dm) return null;
+    [year, month, day] = [Number(dm[1]), Number(dm[2]), Number(dm[3])];
+    if (!validDate(year, month, day)) return null;
+  } else {
+    ({ year, month, day } = kstParts(now));
+  }
+  return kstDate(year, month, day, hour, minute, second);
+}
+
+function oneOf(value, allowed) {
+  if (value == null) return null;
+  const v = String(value).trim().toLowerCase();
+  return allowed.includes(v) ? v : null;
+}
+
+function positiveNumber(value) {
+  if (value == null || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : null;
+}
+
+/**
+ * 주소의 ? 뒤 문자열을 읽어서 정리된 값으로 돌려줘요.
+ * @param {string} search 예: '?t=12:20&cam=window'
+ * @param {Date} now 오늘 날짜를 정할 기준 순간
+ */
+export function parseParams(search = '', now = new Date()) {
+  const q = new URLSearchParams(search);
+  const capture = q.get('capture') === '1';
+  const tRaw = q.get('t') ?? q.get('time');
+  const time = parseTime(tRaw, q.get('date'), now);
+
+  let speed = positiveNumber(q.get('speed'));
+  if (speed == null || speed < 0) speed = 1;
+  // 화면 찍기 모드에서는 시간이 흐르지 않아요.
+  if (capture) speed = 0;
+
+  let dpr = positiveNumber(q.get('dpr'));
+  if (dpr != null) dpr = Math.min(3, Math.max(0.25, dpr));
+
+  const warnings = [];
+  if (tRaw != null && time == null) warnings.push(`t=${tRaw} 값을 읽지 못해서 지금 시각을 써요.`);
+
+  return {
+    /** 정해 준 순간. 없으면 null(실제 지금 시각을 따라가요) */
+    time,
+    speed,
+    cam: q.get('cam') || null,
+    capture,
+    hud: capture ? false : q.get('hud') !== '0',
+    debug: q.get('debug') === '1',
+    quality: oneOf(q.get('q'), ['low', 'mid', 'high']),
+    dpr,
+    lights: oneOf(q.get('lights'), ['on', 'off']),
+    door: oneOf(q.get('door'), ['open', 'closed']),
+    warnings,
+  };
+}
