@@ -1,0 +1,10 @@
+{
+  "name": "room-3d",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "웹 브라우저에서 1인칭으로 걸어 다니는 3D 방",
+  "scripts": {
+    "test": "node --test"
+  }
+}

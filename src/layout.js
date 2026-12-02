@@ -1,0 +1,266 @@
+// 방의 치수와 배치를 모아 둔 곳이에요. 숫자를 고칠 때는 이 파일만 고치면 돼요.
+//
+// 좌표: +X 동쪽, +Y 위, +Z 남쪽. 단위는 미터.
+// 평면도(docs/방-평면도.png)와의 관계: 그림 위쪽 = 남쪽(+Z), 그림 오른쪽 = 서쪽(-X).
+// 원점은 책상 방의 북서쪽 안쪽 모서리(그림에서는 책상 방의 오른쪽 아래 모서리) 바닥이에요.
+//
+// 이 파일은 다른 것을 불러오지 않는 순수한 자료예요. 브라우저와 Node 양쪽에서 읽어요.
+
+/** 천장 높이 (사용자가 정함) */
+export const CEILING_H = 2.4;
+/** 두 공간 사이 벽 두께 */
+export const T_PART = 0.14;
+/** 바깥벽 두께 */
+export const T_EXT = 0.22;
+/** 바닥판·천장판 두께 (빛이 새지 않게 막는 용도) */
+export const T_SLAB = 0.2;
+
+const BED_ROOM_W = 2.8;
+
+/** 두 공간의 안쪽 크기 */
+export const ROOMS = {
+  desk: { id: 'desk', name: '책상 방', x0: 0, x1: 3.9, z0: 0, z1: 3.8 },
+  bed: { id: 'bed', name: '침대 방', x0: -(T_PART + BED_ROOM_W), x1: -T_PART, z0: 0, z1: 4.8 },
+};
+
+const D = ROOMS.desk;
+const B = ROOMS.bed;
+
+/**
+ * 벽. 각 벽은 바닥부터 천장까지 서 있는 상자예요(x0..x1, z0..z1).
+ * along: 벽이 길게 뻗은 축. 개구부(문·창)의 a0, a1은 이 축 위의 좌표예요.
+ * faces: 방 안에서 보이는 면. { side: 벽 상자의 어느 면인지('x0'|'x1'|'z0'|'z1'), room: 어느 방 쪽인지 }
+ */
+export const WALLS = [
+  {
+    id: 'north',
+    note: '북쪽 벽. 두 방에 걸쳐 있고 책상 방 쪽에 나가는 문이 있어요.',
+    along: 'x',
+    x0: B.x0 - T_EXT, x1: D.x1 + T_EXT, z0: -T_EXT, z1: 0,
+    faces: [{ side: 'z1', room: 'desk', a0: D.x0, a1: D.x1 }, { side: 'z1', room: 'bed', a0: B.x0, a1: B.x1 }],
+    exterior: true,
+  },
+  {
+    id: 'desk-east',
+    note: '책상 방 동쪽 벽. 책상이 붙어 있어요.',
+    along: 'z',
+    x0: D.x1, x1: D.x1 + T_EXT, z0: 0, z1: D.z1 + T_EXT,
+    faces: [{ side: 'x0', room: 'desk', a0: D.z0, a1: D.z1 }],
+    exterior: true,
+  },
+  {
+    id: 'desk-south',
+    note: '책상 방 남쪽 벽. 남향 창이 있어요.',
+    along: 'x',
+    x0: 0, x1: D.x1, z0: D.z1, z1: D.z1 + T_EXT,
+    faces: [{ side: 'z0', room: 'desk', a0: D.x0, a1: D.x1 }],
+    exterior: true,
+  },
+  {
+    id: 'partition',
+    note: '두 방 사이 벽. 남쪽 끝에 사이 문이 있어요.',
+    along: 'z',
+    x0: -T_PART, x1: 0, z0: 0, z1: D.z1,
+    faces: [{ side: 'x1', room: 'desk', a0: D.z0, a1: D.z1 }, { side: 'x0', room: 'bed', a0: 0, a1: D.z1 }],
+    exterior: false,
+  },
+  {
+    id: 'bed-east-outer',
+    note: '침대 방이 남쪽으로 1 m 더 나온 부분의 동쪽 벽. 오후에 책상 방 창에 그늘을 드리워요.',
+    along: 'z',
+    x0: -T_PART, x1: -T_PART + T_EXT, z0: D.z1, z1: B.z1 + T_EXT,
+    faces: [{ side: 'x0', room: 'bed', a0: D.z1, a1: B.z1 }],
+    exterior: true,
+  },
+  {
+    id: 'bed-south',
+    note: '침대 방 남쪽 벽.',
+    along: 'x',
+    x0: B.x0 - T_EXT, x1: -T_PART, z0: B.z1, z1: B.z1 + T_EXT,
+    faces: [{ side: 'z0', room: 'bed', a0: B.x0, a1: B.x1 }],
+    exterior: true,
+  },
+  {
+    id: 'bed-west',
+    note: '침대 방 서쪽 벽. 서향 창이 있어요.',
+    along: 'z',
+    x0: B.x0 - T_EXT, x1: B.x0, z0: 0, z1: B.z1,
+    faces: [{ side: 'x1', room: 'bed', a0: B.z0, a1: B.z1 }],
+    exterior: true,
+  },
+];
+
+/**
+ * 창. 두 창 모두 허리 높이에서 시작하는 흰색 샷시 미닫이창이에요 (사용자가 정함).
+ * a0..a1: 벽의 긴 축 위에서 창이 차지하는 구간. sill: 창 아랫변 높이. head: 창 윗변 높이.
+ * blind.raised: 블라인드를 올린 정도(0 = 다 내림, 1 = 다 올림). 반쯤 올린 상태로 시작해요.
+ * blind.tiltDeg: 블라인드 날개 기울기(0 = 수평으로 열림).
+ */
+export const WINDOWS = [
+  {
+    id: 'south',
+    name: '책상 방 남쪽 창',
+    wall: 'desk-south',
+    room: 'desk',
+    a0: 0.35, a1: 1.85, sill: 1.0, head: 2.2,
+    facing: [0, 0, 1],
+    blind: { type: 'horizontal', raised: 0.5, tiltDeg: 0 },
+  },
+  {
+    id: 'west',
+    name: '침대 방 서쪽 창',
+    wall: 'bed-west',
+    room: 'bed',
+    a0: 0.7, a1: 2.2, sill: 1.0, head: 2.2,
+    facing: [-1, 0, 0],
+    blind: { type: 'horizontal', raised: 0.5, tiltDeg: 0 },
+  },
+];
+
+/**
+ * 문. a0..a1은 벽에 뚫린 자리(문틀 바깥 치수), head는 문틀 윗변 높이예요.
+ * hingeAt: 경첩이 있는 끝('a0' 또는 'a1'). swing: 문이 열리는 쪽(벽에 수직인 방향).
+ * open: 지금 열려 있는지. locked: 잠겨 있는지. openDeg: 다 열었을 때 각도.
+ */
+export const DOORS = [
+  {
+    id: 'exit',
+    name: '나가는 문',
+    wall: 'north',
+    room: 'desk',
+    a0: 0.56, a1: 1.46, head: 2.1,
+    hingeAt: 'a0',
+    swing: [0, 0, 1],
+    openDeg: 90,
+    open: false,
+    // 사용자가 정함: 밖을 만들기 전까지 잠가 둬요. 밖을 만들면 이 값을 false로 바꿔요.
+    locked: true,
+  },
+  {
+    id: 'between',
+    name: '사이 문',
+    wall: 'partition',
+    room: 'bed',
+    a0: 2.86, a1: 3.76, head: 2.1,
+    hingeAt: 'a1',
+    swing: [-1, 0, 0],
+    openDeg: 88,
+    // 사용자가 정함: 문짝이 있고 열린 상태로 시작해요.
+    open: true,
+    locked: false,
+  },
+];
+
+/** 문틀과 문짝의 공통 치수 */
+export const DOOR_SPEC = {
+  jamb: 0.04, // 문틀 두께
+  leafThickness: 0.036,
+  floorGap: 0.008,
+  handleHeight: 1.0,
+};
+
+/**
+ * 가구. 평면도에 그려진 것만 있어요.
+ * 상자 치수(x0..x1, z0..z1, 높이 h)는 가구가 차지하는 자리예요. 모양은 src/furniture/ 에서 만들어요.
+ * 치수는 평면도에서 어림한 값이에요. 침대 폭만 평면도(약 0.8 m)가 아니라 싱글 침대 표준(1.0 m)을 썼어요.
+ */
+export const FURNITURE = {
+  desk: {
+    name: '책상', room: 'desk',
+    // 동쪽 벽에 짧은 변이 붙고 서쪽으로 길게 놓여요. 남쪽 벽에서 0.86 m 떨어져 있어요.
+    x0: D.x1 - 1.9, x1: D.x1, z0: D.z1 - 0.86 - 0.6, z1: D.z1 - 0.86,
+    h: 0.73,
+  },
+  chair: {
+    name: '바퀴 달린 책상 의자', room: 'desk',
+    // 책상과 남쪽 벽 사이. 책상(북쪽)을 보고 앉는 자리예요.
+    x: D.x1 - 0.68, z: D.z1 - 0.47,
+    yawDeg: 12, // 책상 정면에서 살짝 틀어 둔 각도
+    radius: 0.3,
+    seatH: 0.46,
+  },
+  wardrobe: {
+    name: '옷장', room: 'bed',
+    x0: B.x1 - 0.55, x1: B.x1, z0: 1.55, z1: 2.55,
+    h: 2.05,
+  },
+  bookshelf: {
+    name: '책장', room: 'bed',
+    x0: B.x1 - 0.55, x1: B.x1, z0: 0, z1: 1.55,
+    h: 1.9,
+  },
+  bed: {
+    name: '침대', room: 'bed',
+    // 북쪽 벽을 따라 서쪽 벽까지. 머리맡은 서쪽이에요.
+    x0: B.x0, x1: B.x0 + 2.0, z0: 0, z1: 1.0,
+    h: 0.5,
+    head: 'west',
+  },
+};
+
+/** 조명 (사용자가 정함: 방마다 천장 등과 벽 스위치, 책상 스탠드. 각각 켜고 끌 수 있어요) */
+export const LIGHTS = [
+  {
+    id: 'desk-ceiling', name: '책상 방 천장 등', kind: 'ceiling', room: 'desk',
+    x: (D.x0 + D.x1) / 2, z: (D.z0 + D.z1) / 2,
+    size: 0.5, // 네모난 LED 방등의 한 변
+    colorTempK: 5700,
+    lumens: 3600,
+  },
+  {
+    id: 'bed-ceiling', name: '침대 방 천장 등', kind: 'ceiling', room: 'bed',
+    x: (B.x0 + B.x1) / 2, z: (B.z0 + B.z1) / 2,
+    size: 0.5,
+    colorTempK: 5700,
+    lumens: 3600,
+  },
+  {
+    id: 'desk-lamp', name: '책상 스탠드', kind: 'lamp', room: 'desk',
+    // 책상 위, 벽 쪽 끝
+    x: D.x1 - 0.22, z: D.z1 - 0.86 - 0.42,
+    colorTempK: 3000,
+    lumens: 450,
+  },
+];
+
+/** 벽 스위치. 높이는 바닥에서 스위치 가운데까지. face는 스위치가 바라보는 방향이에요. */
+export const SWITCHES = [
+  { id: 'sw-desk', light: 'desk-ceiling', room: 'desk', x: 1.66, y: 1.2, z: 0, face: [0, 0, 1] },
+  { id: 'sw-bed', light: 'bed-ceiling', room: 'bed', x: B.x1, y: 1.2, z: 2.705, face: [-1, 0, 0] },
+];
+
+/** 콘센트. 높이는 바닥에서 가운데까지. */
+export const OUTLETS = [
+  { id: 'out-desk', room: 'desk', x: D.x1, y: 0.3, z: 3.35, face: [-1, 0, 0] },
+  { id: 'out-bed', room: 'bed', x: B.x0 + 1.2, y: 0.3, z: B.z1, face: [0, 0, -1] },
+];
+
+/** 걷는 사람 */
+export const PLAYER = {
+  eyeHeight: 1.6,
+  radius: 0.22,
+  walkSpeed: 1.5, // 초당 미터
+  // 나가는 문 앞에 서서 방 안(남쪽)을 보고 시작해요.
+  start: { x: 1.01, z: 0.55, yawDeg: 180, pitchDeg: -4 },
+};
+
+/**
+ * 화면 찍는 자리. 비평할 때 늘 같은 자리에서 찍어요.
+ * pos는 눈 위치, look은 바라보는 점, fov는 세로 시야각(도)이에요.
+ */
+export const CAPTURE_SPOTS = [
+  { id: 'entry', name: '나가는 문 앞에서 본 책상 방', pos: [0.75, 1.6, 0.3], look: [2.6, 1.0, 3.3], fov: 68 },
+  { id: 'window', name: '남쪽 창 정면', pos: [1.25, 1.6, 1.25], look: [1.1, 1.45, 3.8], fov: 62 },
+  { id: 'desk', name: '책상 앞', pos: [1.45, 1.6, 1.55], look: [3.3, 0.75, 2.75], fov: 62 },
+  { id: 'door', name: '책상 방에서 사이 문 너머', pos: [2.3, 1.6, 2.5], look: [-1.6, 1.1, 3.35], fov: 62 },
+  { id: 'bed', name: '침대 쪽', pos: [-0.75, 1.6, 4.1], look: [-2.2, 0.7, 0.7], fov: 68 },
+  { id: 'shelves', name: '옷장과 책장', pos: [-2.55, 1.6, 3.3], look: [-0.4, 1.0, 1.35], fov: 68 },
+];
+
+/** 비평할 때 찍는 네 가지 시각 (2026-12-02 기준, 한국 표준시) */
+export const CAPTURE_TIMES = [
+  { id: 'morning', name: '아침', time: '2026-12-02T09:00' },
+  { id: 'noon', name: '한낮', time: '2026-12-02T12:20' },
+  { id: 'dusk', name: '해 질 녘', time: '2026-12-02T16:45' },
+  { id: 'night', name: '밤', time: '2026-12-02T21:00' },
+];
