@@ -125,7 +125,9 @@ export const WINDOWS = [
 export const DOORS = [
   {
     id: 'exit',
-    name: '나가는 문',
+    name: '현관문',
+    // 사용자가 정함: 나가는 문은 현관문(철문)이에요. 방문과 다르게 만들어요(ENTRANCE_DOOR_SPEC).
+    kind: 'entrance',
     wall: 'north',
     room: 'desk',
     a0: 0.56, a1: 1.46, head: 2.1,
@@ -139,6 +141,7 @@ export const DOORS = [
   {
     id: 'between',
     name: '사이 문',
+    kind: 'room',
     wall: 'partition',
     room: 'bed',
     a0: 2.86, a1: 3.76, head: 2.1,
@@ -151,7 +154,22 @@ export const DOORS = [
   },
 ];
 
-/** 문틀과 문짝의 공통 치수 */
+/**
+ * 현관문(kind: 'entrance')의 치수. 철로 된 방화문이에요.
+ * 안쪽에서 보이는 것: 철문짝과 철문틀, 디지털 도어락 안쪽 몸체, 손잡이, 위쪽의 도어 클로저,
+ * 밖을 내다보는 구멍(외시경), 걸쇠, 바닥의 문턱.
+ */
+export const ENTRANCE_DOOR_SPEC = {
+  jamb: 0.045, // 철문틀 두께
+  leafThickness: 0.045,
+  threshold: 0.02, // 문턱 높이
+  handleHeight: 1.0,
+  lockHeight: 1.12, // 도어락 몸체 가운데 높이
+  peepholeHeight: 1.5,
+  latchHeight: 1.35, // 걸쇠 높이
+};
+
+/** 방문(kind: 'room')의 문틀과 문짝 치수 */
 export const DOOR_SPEC = {
   jamb: 0.04, // 문틀 두께
   leafThickness: 0.036,
@@ -196,6 +214,23 @@ export const FURNITURE = {
     h: 0.5,
     head: 'west',
   },
+};
+
+/**
+ * 거울 (사용자가 추가해 달라고 함. 자리는 맡겨서 여기로 정했어요).
+ * 침대 방 서쪽 벽에 건 전신 거울이에요. 사이 문 맞은편이라 책상 방에서도 문 너머로 보여요.
+ * 직사광선이 닿지 않고, 침대를 비추지 않고, 옷장 맞은편이라 옷을 입고 보기 좋은 자리예요.
+ * a0..a1: 벽을 따라 차지하는 구간(z). bottom..top: 거울 아랫변과 윗변 높이(틀 포함).
+ */
+export const MIRROR = {
+  id: 'mirror',
+  name: '전신 거울',
+  room: 'bed',
+  wall: 'bed-west',
+  a0: 3.06, a1: 3.56, bottom: 0.35, top: 1.85,
+  facing: [1, 0, 0],
+  frame: 0.02, // 흰 틀의 폭
+  depth: 0.025, // 벽에서 튀어나온 두께
 };
 
 /** 조명 (사용자가 정함: 방마다 천장 등과 벽 스위치, 책상 스탠드. 각각 켜고 끌 수 있어요) */
