@@ -13,7 +13,7 @@ const git = (args, cwd = ROOT) => execFileSync('git', args, { cwd, encoding: 'ut
 await build({ minify: true, sourcemap: false });
 const dir = mkdtempSync(join(tmpdir(), 'room-pages-'));
 try {
-  git(['fetch', '--depth', '1', 'origin', 'gh-pages:refs/remotes/origin/gh-pages']);
+  git(['fetch', '--depth', '1', 'origin', '+gh-pages:refs/remotes/origin/gh-pages']);
   git(['worktree', 'add', '--detach', dir, 'origin/gh-pages']);
   for (const name of ['index.html', 'app.js']) copyFileSync(join(DIST, name), join(dir, name));
   writeFileSync(join(dir, '.nojekyll'), '');
