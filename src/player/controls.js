@@ -1,6 +1,7 @@
 // 걷고 둘러보는 조작이에요.
 //   키보드·마우스: 화면을 누르면 마우스가 잡혀요. W A S D로 걷고, Shift로 달리고, C로 수그리고, 스페이스로 뛰어올라요. E나 누르기로 물건을 써요.
-//   터치: 화면 왼쪽을 끌면 걷고(끝까지 밀면 달려요), 다른 곳을 끌면 둘러보고, 톡 누르면 물건을 써요.
+//   터치: 왼쪽 아래에 늘 보이는 이동 막대를 끌면 걷고(끝까지 밀면 달려요), 그 밖의 화면을 끌면 둘러보고, 톡 누르면 물건을 써요.
+//         걷기와 둘러보기가 헷갈리지 않도록, 걷기는 이동 막대에서만 시작돼요.
 import { isTouchDevice } from '../ui/hud.js';
 
 const RUN_SPEED = 3.5;
@@ -9,7 +10,9 @@ const CROUCH_EYE = 0.95;
 const JUMP_HEIGHT = 0.4;
 const GRAVITY = 9.8;
 const PITCH_LIMIT = (85 * Math.PI) / 180;
-const STICK_RADIUS = 56;
+const STICK_RADIUS = 64;
+const STICK_REACH = 1.7; // 막대 가운데에서 이 배수 안쪽을 눌러야 걷기가 시작돼요
+const STICK_DEAD = 0.14; // 가운데 근처의 작은 떨림은 무시해요
 const LOOK_TOUCH = 0.0045;
 const LOOK_MOUSE = 0.0022;
 const TAP_MOVE = 9;
@@ -34,6 +37,8 @@ export function createPlayer(ctx) {
   const looks = new Map(); // 터치로 둘러보는 손가락들
   let hoverTimer = 0;
   let crouchBtn = null;
+  const touchUi = typeof document !== 'undefined' && isTouchDevice() && ctx.params.hud !== false && !ctx.params.capture;
+  const home = { x: 0, y: 0 }; // 이동 막대의 가운데(화면 좌표)
 
   function apply() {
     const top = ctx.layout.CEILING_H - 0.12;
@@ -48,6 +53,7 @@ export function createPlayer(ctx) {
     get running() { return isRunning(); },
     get airborne() { return jumpY > 0; },
     update,
+    get stickHome() { return touchUi ? { ...home } : null; },
     getPose: () => ({ ...pose }),
     setPose(next) {
       Object.assign(pose, next);
@@ -87,8 +93,11 @@ export function createPlayer(ctx) {
     if (keys.has('KeyD') || keys.has('ArrowRight')) r += 1;
     if (keys.has('KeyA') || keys.has('ArrowLeft')) r -= 1;
     if (stick) {
-      r += stick.dx / STICK_RADIUS;
-      f -= stick.dy / STICK_RADIUS;
+      const sx = stick.dx / STICK_RADIUS, sy = stick.dy / STICK_RADIUS;
+      if (Math.hypot(sx, sy) > STICK_DEAD) {
+        r += sx;
+        f -= sy;
+      }
     }
     const len = Math.hypot(f, r);
     if (len > 1) { f /= len; r /= len; }
@@ -136,11 +145,61 @@ export function createPlayer(ctx) {
 
   if (ctx.params.capture || typeof document === 'undefined') return api;
 
+  // ── 이동 막대 (터치 화면에서만, 왼쪽 아래에 늘 보여요)
+  function drawStick() {
+    if (!touchUi) { ctx.hud.setStick(null); return; }
+    ctx.hud.setStick({ x: home.x, y: home.y, dx: stick ? stick.dx : 0, dy: stick ? stick.dy : 0, radius: STICK_RADIUS });
+    stickEl?.classList.toggle('is-moving', !!stick);
+  }
+  function moveStick(clientX, clientY) {
+    let dx = clientX - home.x, dy = clientY - home.y;
+    const len = Math.hypot(dx, dy);
+    if (len > STICK_RADIUS) { dx *= STICK_RADIUS / len; dy *= STICK_RADIUS / len; }
+    stick.dx = dx;
+    stick.dy = dy;
+    drawStick();
+  }
+  let stickEl = null;
+  let moveLabel = null;
+  function placeStick() {
+    // 화면 가장자리의 안전 영역(둥근 모서리, 홈 막대)을 피해서 놓아요.
+    const probe = document.createElement('div');
+    probe.style.cssText = 'position:fixed;left:0;bottom:0;width:0;height:0;visibility:hidden;padding-left:env(safe-area-inset-left,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+    document.body.appendChild(probe);
+    const cs = getComputedStyle(probe);
+    const left = parseFloat(cs.paddingLeft) || 0, bottom = parseFloat(cs.paddingBottom) || 0;
+    probe.remove();
+    home.x = left + 44 + STICK_RADIUS;
+    home.y = window.innerHeight - bottom - 58 - STICK_RADIUS;
+    if (moveLabel) {
+      moveLabel.style.left = `${home.x}px`;
+      moveLabel.style.top = `${home.y + STICK_RADIUS + 10}px`;
+    }
+    drawStick();
+  }
+  if (touchUi) {
+    const style = document.createElement('style');
+    style.textContent = `
+      .room-hud-stick.is-on { opacity: 0.6; }
+      .room-hud-stick.is-on.is-moving { opacity: 1; }
+      .room-move-label { position: fixed; transform: translateX(-50%); padding: 3px 9px; border-radius: 10px; background: rgba(20,22,26,0.42); color: #f4f3ef; font: 600 12px/1.2 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; pointer-events: none; white-space: nowrap; }
+    `;
+    document.head.appendChild(style);
+    moveLabel = document.createElement('div');
+    moveLabel.className = 'room-move-label';
+    moveLabel.textContent = '이동';
+    (document.getElementById('ui') ?? document.body).appendChild(moveLabel);
+    stickEl = document.querySelector('.room-hud-stick');
+    placeStick();
+    window.addEventListener('resize', placeStick);
+    window.addEventListener('orientationchange', () => setTimeout(placeStick, 250));
+  }
+
   // ── 수그리기와 뛰어오르기 버튼 (터치 화면에서만 보여요)
   function refreshButtons() {
     if (crouchBtn) crouchBtn.classList.toggle('is-on', crouching);
   }
-  if (isTouchDevice() && ctx.params.hud !== false) {
+  if (touchUi) {
     const style = document.createElement('style');
     style.textContent = `
       .room-actions { position: absolute; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
@@ -180,7 +239,7 @@ export function createPlayer(ctx) {
     stick = null;
     looks.clear();
     mouseDrag = null;
-    ctx.hud.setStick(null);
+    drawStick();
   };
   window.addEventListener('blur', release);
   document.addEventListener('visibilitychange', () => { if (document.hidden) release(); });
@@ -209,10 +268,10 @@ export function createPlayer(ctx) {
     }
     e.preventDefault();
     grab(e.pointerId);
-    const rect = canvas.getBoundingClientRect();
-    if (!stick && e.clientX - rect.left < rect.width * 0.4) {
-      stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 };
-      ctx.hud.setStick({ x: stick.ox, y: stick.oy, dx: 0, dy: 0, radius: STICK_RADIUS });
+    // 걷기는 이동 막대 위나 그 둘레를 눌렀을 때만 시작돼요. 그 밖의 화면은 모두 둘러보기예요.
+    if (touchUi && !stick && Math.hypot(e.clientX - home.x, e.clientY - home.y) <= STICK_RADIUS * STICK_REACH) {
+      stick = { id: e.pointerId, dx: 0, dy: 0 };
+      moveStick(e.clientX, e.clientY);
     } else {
       looks.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() });
     }
@@ -227,12 +286,7 @@ export function createPlayer(ctx) {
       return;
     }
     if (stick && e.pointerId === stick.id) {
-      let dx = e.clientX - stick.ox, dy = e.clientY - stick.oy;
-      const len = Math.hypot(dx, dy);
-      if (len > STICK_RADIUS) { dx *= STICK_RADIUS / len; dy *= STICK_RADIUS / len; }
-      stick.dx = dx;
-      stick.dy = dy;
-      ctx.hud.setStick({ x: stick.ox, y: stick.oy, dx, dy, radius: STICK_RADIUS });
+      moveStick(e.clientX, e.clientY);
       return;
     }
     const l = looks.get(e.pointerId);
@@ -262,7 +316,7 @@ export function createPlayer(ctx) {
     }
     if (stick && e.pointerId === stick.id) {
       stick = null;
-      ctx.hud.setStick(null);
+      drawStick();
       return;
     }
     const l = looks.get(e.pointerId);

@@ -112,11 +112,22 @@ try {
   }, [type, id, x, y]);
   check('수그리기·뛰기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 2);
   const t0 = await pose(tp);
-  await touch('pointerdown', 11, 150, 560);
-  await touch('pointermove', 11, 150, 520);
+  const home = await tp.evaluate(() => window.__room.player.stickHome);
+  check('이동 막대가 왼쪽 아래에 늘 보임', !!home && (await tp.evaluate(() => document.querySelector('.room-hud-stick').classList.contains('is-on'))));
+  // 이동 막대 밖의 왼쪽 화면을 끌면 걷지 않고 둘러봐요.
+  const yawA = (await pose(tp)).yaw;
+  await touch('pointerdown', 10, 150, 250);
+  await touch('pointermove', 10, 230, 250);
+  await touch('pointerup', 10, 230, 250);
+  await sleep(500);
+  const afterLook = await pose(tp);
+  check('막대 밖 왼쪽 화면은 둘러보기', Math.abs(afterLook.yaw - yawA) > 0.2 && Math.hypot(afterLook.x - t0.x, afterLook.z - t0.z) < 0.05);
+  await setPose(tp, { x: t0.x, z: t0.z, yaw: t0.yaw, pitch: t0.pitch });
+  await touch('pointerdown', 11, home.x, home.y);
+  await touch('pointermove', 11, home.x, home.y - 45);
   const moved = await until(tp, (z) => window.__room.player.getPose().z > z + 0.3, t0.z);
-  await touch('pointerup', 11, 150, 520);
-  check('왼쪽을 끌어 걸음', moved);
+  await touch('pointerup', 11, home.x, home.y - 45);
+  check('이동 막대를 끌어 걸음', moved);
   const y0 = (await pose(tp)).yaw;
   await touch('pointerdown', 12, 800, 400);
   await touch('pointermove', 12, 700, 400);
