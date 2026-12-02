@@ -1,0 +1,113 @@
+// 재질 모음. 물건을 만드는 쪽은 여기서 이름으로 재질을 받아 써요.
+//
+//   ctx.materials.get('wall')         함께 쓰는 재질(고치면 그 재질을 쓰는 모든 물건이 바뀌어요)
+//   ctx.materials.clone('ledDiffuser') 그 물건만 따로 바꿔야 할 때 쓰는 사본(예: 켜지면 빛나는 전등 확산판)
+//
+// 사용자가 정한 것: 밝은 나무 바닥, 흰 벽, 흰 가구.
+// 지금은 무늬 없는 단색 재질이에요. 색과 거칠기만 그럴듯하게 맞춰 뒀고,
+// 무늬(나뭇결, 벽지 결 등)는 다음 단계에서 이 파일의 재질을 바꿔 넣어요.
+// 벽·바닥·천장의 UV는 미터 단위라서 무늬를 넣을 때 repeat 값이 곧 "1 m에 몇 번"이에요.
+
+import { DoubleSide, MeshStandardMaterial } from 'three';
+
+/** 이름 → 재질 설정. color는 sRGB 16진수예요(three가 선형으로 바꿔 줘요). */
+const DEFINITIONS = {
+  // 집 뼈대
+  wall: { color: 0xecebe6, roughness: 0.92, dithering: true },
+  ceiling: { color: 0xf1f0ec, roughness: 0.96, dithering: true },
+  floor: { color: 0xc9aa80, roughness: 0.48, dithering: true },
+  baseboard: { color: 0xecebe7, roughness: 0.55 },
+  moulding: { color: 0xeeede9, roughness: 0.6 },
+  // 바깥벽·지붕·바닥판. 그림자 지도에 앞뒤 면을 모두 그려야 벽 밑동으로 빛이 새지 않아요.
+  exterior: { color: 0xb9b3a8, roughness: 0.9, shadowSide: DoubleSide },
+
+  // 문
+  doorLeaf: { color: 0xf0efea, roughness: 0.5 },
+  doorFrame: { color: 0xeeede8, roughness: 0.5 },
+  metalHandle: { color: 0xc9c9c6, roughness: 0.38, metalness: 1 },
+  chrome: { color: 0xe6e6e6, roughness: 0.08, metalness: 1 },
+
+  // 창
+  windowFrame: { color: 0xf2f2ee, roughness: 0.38 },
+  // 창유리: transmission을 쓰면 장면을 한 번 더 그려야 해서, 거의 투명한 검은 판에 반사광만 얹어요.
+  // 확산색이 검정이라 햇빛을 받아도 뿌옇게 뜨지 않고, 뒤쪽 풍경을 8%쯤만 어둡게 해요.
+  glass: {
+    color: 0x040706,
+    roughness: 0.03,
+    metalness: 0,
+    transparent: true,
+    opacity: 0.08,
+    depthWrite: false,
+    side: DoubleSide,
+    envMapIntensity: 1,
+  },
+  blindSlat: { color: 0xeeeeea, roughness: 0.55, side: DoubleSide },
+
+  // 가구
+  furnitureWhite: { color: 0xf0efeb, roughness: 0.5 },
+  mattress: { color: 0xe9e6de, roughness: 0.95 },
+  bedding: { color: 0xe1e3e6, roughness: 0.95 },
+  pillow: { color: 0xf2f1ed, roughness: 0.95 },
+  chairFabric: { color: 0x3b3e43, roughness: 0.96 },
+  plasticDark: { color: 0x1f2023, roughness: 0.5 },
+  plasticWhite: { color: 0xededea, roughness: 0.42 },
+
+  // 조명과 전기
+  lampBody: { color: 0xefefec, roughness: 0.42 },
+  // 전등 확산판: emissiveIntensity가 곧 휘도예요(장면 단위 1 = 1000 cd/m²). 꺼진 상태로 시작해요.
+  ledDiffuser: { color: 0xf4f4f2, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 },
+  switchPlate: { color: 0xf3f3f0, roughness: 0.38 },
+};
+
+export const MATERIAL_NAMES = Object.freeze(Object.keys(DEFINITIONS));
+
+/** 재질 모음을 만들어요. */
+export function createMaterials() {
+  const shared = new Map();
+  const clones = new Set();
+
+  function make(name) {
+    const def = DEFINITIONS[name];
+    if (!def) {
+      throw new Error(`'${name}'이라는 재질은 없어요. 쓸 수 있는 이름: ${MATERIAL_NAMES.join(', ')}`);
+    }
+    const material = new MeshStandardMaterial(def);
+    material.name = name;
+    return material;
+  }
+
+  return {
+    /** 함께 쓰는 재질을 돌려줘요. */
+    get(name) {
+      let material = shared.get(name);
+      if (!material) {
+        material = make(name);
+        shared.set(name, material);
+      }
+      return material;
+    },
+
+    /** 따로 고쳐 쓸 사본을 돌려줘요. */
+    clone(name) {
+      const material = this.get(name).clone();
+      material.name = `${name} (사본)`;
+      clones.add(material);
+      return material;
+    },
+
+    has(name) {
+      return name in DEFINITIONS;
+    },
+
+    names() {
+      return MATERIAL_NAMES;
+    },
+
+    dispose() {
+      for (const m of shared.values()) m.dispose();
+      for (const m of clones) m.dispose();
+      shared.clear();
+      clones.clear();
+    },
+  };
+}

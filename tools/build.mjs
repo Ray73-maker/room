@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+// 묶음 만들기: src/main.js → dist/app.js, index.html → dist/index.html
+//   node tools/build.mjs            개발용(소스맵 포함)
+//   node tools/build.mjs --single   dist/room.html(스크립트를 안에 넣은 파일 하나)도 함께 만들어요
+//   node tools/build.mjs --minify   코드를 줄여서 만들어요(--single이면 자동으로 켜져요)
+import { build as esbuild } from 'esbuild';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+export const DIST = join(ROOT, 'dist');
+
+const SCRIPT_TAG = '<script type="module" src="./app.js"></script>';
+
+/** esbuild에 넘기는 공통 설정이에요. serve.mjs도 같은 설정을 써요. */
+export function buildOptions({ minify = false, sourcemap = true } = {}) {
+  return {
+    absWorkingDir: ROOT,
+    entryPoints: ['src/main.js'],
+    outfile: 'dist/app.js',
+    bundle: true,
+    format: 'esm',
+    target: ['es2020', 'safari15'],
+    minify,
+    sourcemap: sourcemap ? 'linked' : false,
+    legalComments: 'none',
+    logLevel: 'silent',
+    define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
+  };
+}
+
+/** index.html을 dist로 옮겨요. single이면 스크립트를 안에 넣은 room.html도 써요. */
+export async function writeHtml({ single = false } = {}) {
+  const html = await readFile(join(ROOT, 'index.html'), 'utf8');
+  if (!html.includes(SCRIPT_TAG)) {
+    throw new Error(`index.html에 ${SCRIPT_TAG} 줄이 있어야 해요.`);
+  }
+  await mkdir(DIST, { recursive: true });
+  await writeFile(join(DIST, 'index.html'), html);
+  if (single) {
+    const js = await readFile(join(DIST, 'app.js'), 'utf8');
+    // 스크립트 안의 </script 와 <!-- 가 HTML을 끊지 않게 바꿔 둬요.
+    const safe = js
+      .replace(/\/\/# sourceMappingURL=.*$/m, '')
+      .replace(/<\/script/gi, '<\\/script')
+      .replace(/<!--/g, '<\\!--');
+    const inlined = html.replace(SCRIPT_TAG, () => `<script type="module">\n${safe}\n</script>`);
+    await writeFile(join(DIST, 'room.html'), inlined);
+  }
+}
+
+/** 한 번 묶어요. 실패하면 esbuild의 오류를 그대로 던져요. */
+export async function build({ single = false, minify = single, sourcemap = !single } = {}) {
+  const started = Date.now();
+  const result = await esbuild({ ...buildOptions({ minify, sourcemap }), metafile: true });
+  await writeHtml({ single });
+  const bytes = Object.values(result.metafile.outputs).reduce((sum, o) => sum + o.bytes, 0);
+  return { ms: Date.now() - started, bytes, warnings: result.warnings };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+if (isMain) {
+  const args = new Set(process.argv.slice(2));
+  const single = args.has('--single');
+  try {
+    const r = await build({ single, minify: single || args.has('--minify') });
+    for (const w of r.warnings) console.warn('경고:', w.text, w.location ? `(${w.location.file}:${w.location.line})` : '');
+    console.log(
+      `dist/app.js, dist/index.html${single ? ', dist/room.html' : ''} 을 만들었어요. (${r.ms} ms, ${(r.bytes / 1024).toFixed(0)} KB)`,
+    );
+  } catch (e) {
+    if (e.errors) {
+      for (const err of e.errors) {
+        const loc = err.location ? `${err.location.file}:${err.location.line}:${err.location.column} ` : '';
+        console.error(`오류: ${loc}${err.text}`);
+      }
+    } else {
+      console.error(e);
+    }
+    process.exit(1);
+  }
+}
