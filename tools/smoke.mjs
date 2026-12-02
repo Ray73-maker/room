@@ -1,0 +1,148 @@
+#!/usr/bin/env node
+// 실제 입력(키보드, 터치)으로 걷기와 눌러 쓰기가 되는지 확인해요. 하나라도 틀리면 0이 아닌 값으로 끝나요.
+import { createRequire } from 'node:module';
+import { build } from './build.mjs';
+import { startServer } from './serve.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+await build({ minify: false, sourcemap: false });
+const server = await startServer({ port: 0, rebuild: false, quiet: true });
+const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+let failed = 0;
+const check = (name, ok, detail = '') => {
+  if (!ok) failed++;
+  console.log(`${ok ? '통과' : '실패'}  ${name}${detail ? '  (' + detail + ')' : ''}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function open(context, query) {
+  const page = await context.newPage();
+  page.on('pageerror', (e) => console.log('페이지 오류:', String(e)));
+  await page.goto(`${server.url}/${query}`, { waitUntil: 'load' });
+  await page.waitForFunction('window.__room && window.__room.player', null, { timeout: 60000 });
+  await sleep(600);
+  return page;
+}
+const pose = (page) => page.evaluate(() => ({ ...window.__room.player.getPose(), y: window.__room.camera.position.y }));
+const setPose = (page, p) => page.evaluate((q) => window.__room.player.setPose(q), p);
+const state = (page, key) => page.evaluate((k) => window.__room.state.get(k), key);
+const until = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+
+try {
+  // ── 키보드
+  const desk = await browser.newContext({ viewport: { width: 640, height: 480 } });
+  const page = await open(desk, '?debug=1&t=12:20');
+  check('오류 없이 열림', (await page.evaluate(() => window.__errors.length)) === 0);
+  await page.click('#view', { position: { x: 320, y: 60 } }); // 화면에 초점을 줘요
+
+  const p0 = await pose(page);
+  await page.keyboard.down('KeyW');
+  const walked = await until(page, (z) => window.__room.player.getPose().z > z + 0.5, p0.z);
+  check('W로 앞으로 걸음', walked);
+  await sleep(9000);
+  await page.keyboard.up('KeyW');
+  const p1 = await pose(page);
+  check('남쪽 벽에서 멈춤', p1.z < 3.8 - 0.2 && p1.z > 3.3, `z=${p1.z.toFixed(2)}`);
+
+  await page.keyboard.press('KeyC');
+  check('C로 수그림', await until(page, () => window.__room.camera.position.y < 1.05));
+  await page.keyboard.press('KeyC');
+  check('다시 일어섬', await until(page, () => window.__room.camera.position.y > 1.55));
+  await page.keyboard.press('Space');
+  check('스페이스로 뛰어오름', await until(page, () => window.__room.camera.position.y > 1.75, null, 5000));
+  check('다시 내려옴', await until(page, () => window.__room.camera.position.y < 1.61));
+
+  await setPose(page, { x: 1.0, z: 0.8, yaw: 0, pitch: -0.2 });
+  await sleep(300);
+  await page.keyboard.press('KeyE');
+  check('현관문은 잠겨 있다고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('문이 잠겨 있어요'))));
+  check('현관문은 닫힌 채', (await state(page, 'door.exit.open')) === false);
+  await page.keyboard.down('KeyW');
+  await sleep(4000);
+  await page.keyboard.up('KeyW');
+  const pe = await pose(page);
+  check('현관문 밖으로 나가지 못함', pe.z > 0.15, `z=${pe.z.toFixed(2)}`);
+
+  await setPose(page, { x: 1.66, z: 0.7, yaw: 0, pitch: -0.52 });
+  await sleep(300);
+  const before = await state(page, 'light.desk-ceiling.on');
+  await page.keyboard.press('KeyE');
+  await sleep(300);
+  check('스위치로 천장 등을 켜고 끔', (await state(page, 'light.desk-ceiling.on')) === !before);
+
+  await setPose(page, { x: 3.0, z: 2.0, yaw: -2.223, pitch: -0.664 });
+  await sleep(300);
+  const lampBefore = await state(page, 'light.desk-lamp.on');
+  await page.keyboard.press('KeyE');
+  await sleep(300);
+  check('스탠드를 켜고 끔', (await state(page, 'light.desk-lamp.on')) === !lampBefore);
+
+  // 사이 문: 닫으면 막히고, 열면 지나가요.
+  await setPose(page, { x: -0.6, z: 3.0, yaw: Math.PI, pitch: -0.25 });
+  await sleep(300);
+  await page.keyboard.press('KeyE');
+  check('사이 문을 닫음', await until(page, () => window.__room.state.get('door.between.t') === 0));
+  await setPose(page, { x: -0.7, z: 3.3, yaw: -Math.PI / 2, pitch: -0.2 });
+  await page.keyboard.down('KeyW');
+  await sleep(4000);
+  await page.keyboard.up('KeyW');
+  const pd = await pose(page);
+  check('닫힌 문에 막힘', pd.x < -0.14, `x=${pd.x.toFixed(2)}`);
+  await page.keyboard.press('KeyE');
+  check('사이 문을 다시 엶', await until(page, () => window.__room.state.get('door.between.t') === 1));
+  await page.keyboard.down('KeyW');
+  const through = await until(page, () => window.__room.player.getPose().x > 0.4);
+  await page.keyboard.up('KeyW');
+  check('열린 문으로 책상 방에 들어감', through);
+  await desk.close();
+
+  // ── 주소의 # 값
+  const hashCtx = await browser.newContext({ viewport: { width: 480, height: 360 } });
+  const hp = await open(hashCtx, '?debug=1#t-2100--lights-off');
+  const sunEl = await hp.evaluate(() => window.__room.sun.elevation);
+  check('# 값으로 시각을 밤으로 바꿈', sunEl < -10, `해 고도 ${sunEl.toFixed(1)}°`);
+  check('# 값으로 불을 끔', (await state(hp, 'light.desk-ceiling.on')) === false);
+  await hashCtx.close();
+
+  // ── 터치 (아이패드 크기)
+  const pad = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
+  const tp = await open(pad, '?debug=1&t=12:20');
+  const touch = (type, id, x, y) => tp.evaluate(([t, i, cx, cy]) => {
+    document.getElementById('view').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true }));
+  }, [type, id, x, y]);
+  check('수그리기·뛰기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 2);
+  const t0 = await pose(tp);
+  await touch('pointerdown', 11, 150, 560);
+  await touch('pointermove', 11, 150, 520);
+  const moved = await until(tp, (z) => window.__room.player.getPose().z > z + 0.3, t0.z);
+  await touch('pointerup', 11, 150, 520);
+  check('왼쪽을 끌어 걸음', moved);
+  const y0 = (await pose(tp)).yaw;
+  await touch('pointerdown', 12, 800, 400);
+  await touch('pointermove', 12, 700, 400);
+  await touch('pointerup', 12, 700, 400);
+  const y1 = (await pose(tp)).yaw;
+  check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.3, `${(y1 - y0).toFixed(2)} rad`);
+  await setPose(tp, { x: 1.66, z: 0.9, yaw: 0, pitch: -0.3 });
+  await sleep(400);
+  const pt = await tp.evaluate(() => {
+    const r = window.__room, v = r.camera.position.clone().set(1.66, 1.2, 0.004).project(r.camera);
+    const rect = r.canvas.getBoundingClientRect();
+    return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
+  });
+  const sw0 = await state(tp, 'light.desk-ceiling.on');
+  await touch('pointerdown', 13, pt.x, pt.y);
+  await touch('pointerup', 13, pt.x, pt.y);
+  await sleep(300);
+  check('스위치를 톡 눌러 등을 켜고 끔', (await state(tp, 'light.desk-ceiling.on')) === !sw0);
+  await tp.locator('.room-actions button').nth(1).dispatchEvent('pointerdown');
+  check('버튼으로 수그림', await until(tp, () => window.__room.camera.position.y < 1.05));
+  await tp.screenshot({ path: process.argv[2] || '/dev/null' }).catch(() => {});
+  check('터치 화면에서도 오류 없음', (await tp.evaluate(() => window.__errors.length)) === 0);
+  await pad.close();
+} finally {
+  await browser.close();
+  await server.close();
+}
+console.log(failed ? `실패 ${failed}건` : '모두 통과');
+process.exit(failed ? 1 : 0);

@@ -7,8 +7,8 @@
 import { clockNote, formatKoreanDateTime } from './clockText.js';
 import { injectHudStyle } from './style.js';
 
-export const HINT_TOUCH = '왼쪽을 끌면 걸어요 · 오른쪽을 끌면 둘러봐요 · 물건을 톡 누르면 쓸 수 있어요';
-export const HINT_DESKTOP = '화면을 누르면 시작해요 · W A S D로 걸어요 · 마우스로 둘러봐요 · 누르거나 E 키로 물건을 써요';
+export const HINT_TOUCH = '왼쪽을 끌면 걸어요(끝까지 밀면 달려요) · 오른쪽을 끌면 둘러봐요 · 물건을 톡 누르면 쓸 수 있어요';
+export const HINT_DESKTOP = '화면을 누르면 시작해요 · W A S D로 걸어요 · 마우스로 둘러봐요 · 누르거나 E 키로 물건을 써요 · Shift 달리기 · C 수그리기 · 스페이스 뛰기';
 
 /** 처음 조작한 뒤 안내가 사라지기 시작할 때까지의 시간(밀리초) */
 const HINT_LINGER_MS = 1500;

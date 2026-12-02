@@ -59,6 +59,8 @@ export function createPlayer(ctx) {
   };
 
   const active = () => api.enabled && !ctx.params.capture;
+  // 손가락이나 마우스가 화면 밖으로 나가도 계속 따라오게 붙잡아요. 붙잡지 못해도 그냥 진행해요.
+  const grab = (id) => { try { canvas.setPointerCapture(id); } catch { /* 괜찮아요 */ } };
 
   function look(dx, dy, scale) {
     pose.yaw -= dx * scale;
@@ -142,7 +144,7 @@ export function createPlayer(ctx) {
     const style = document.createElement('style');
     style.textContent = `
       .room-actions { position: absolute; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 12px; pointer-events: none; }
-      .room-actions button { pointer-events: auto; touch-action: none; width: 62px; height: 62px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.35); background: rgba(20,22,26,0.42); color: #f4f3ef; font: 600 13px/1 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-user-select: none; user-select: none; }
+      .room-actions button { pointer-events: auto; touch-action: none; width: 68px; height: 68px; border-radius: 50%; white-space: nowrap; padding: 0; border: 1px solid rgba(255,255,255,0.35); background: rgba(20,22,26,0.42); color: #f4f3ef; font: 600 12.5px/1 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); -webkit-user-select: none; user-select: none; }
       .room-actions button.is-on { background: rgba(244,243,239,0.86); color: #17181b; }
     `;
     document.head.appendChild(style);
@@ -202,11 +204,11 @@ export function createPlayer(ctx) {
       if (e.button !== 0) return;
       if (locked) { ctx.interact.useCenter(); return; }
       mouseDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now() };
-      canvas.setPointerCapture?.(e.pointerId);
+      grab(e.pointerId);
       return;
     }
     e.preventDefault();
-    canvas.setPointerCapture?.(e.pointerId);
+    grab(e.pointerId);
     const rect = canvas.getBoundingClientRect();
     if (!stick && e.clientX - rect.left < rect.width * 0.4) {
       stick = { id: e.pointerId, ox: e.clientX, oy: e.clientY, dx: 0, dy: 0 };

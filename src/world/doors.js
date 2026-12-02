@@ -80,12 +80,17 @@ export function create(ctx) {
     let tNow = ctx.state.get(`door.${d.id}.open`) ? 1 : 0;
     let rattle = 0;
     let frame = 0;
-    const place = () => {
+    // 문이 움직이는 동안에는 사람을 밀어내지 않아요(문 뒤에 갇히지 않게). 멈추면 다시 막아요.
+    const place = (atRest = true) => {
       const angle = sign * openAngle * ease(tNow) + (rattle > 0 ? Math.sin(rattle * 40) * 0.012 * rattle : 0);
       pivot.rotation.y = angle;
       const cos = Math.cos(pivot.rotation.y), sin = Math.sin(pivot.rotation.y);
       // 닫힌 방향 벡터를 돌려 문짝 끝 자리를 구해요 (y축 회전: x' = x cos + z sin, z' = -x sin + z cos)
       const cx = alongX ? dirU * width : 0, cz = alongX ? 0 : dirU * width;
+      if (!atRest) {
+        ctx.collision.setDynamic(d.id, null);
+        return;
+      }
       ctx.collision.setDynamic(d.id, {
         type: 'segment',
         x0: pivot.position.x, z0: pivot.position.z,
@@ -116,7 +121,7 @@ export function create(ctx) {
       if (tNow < target) tNow = Math.min(target, tNow + dt / OPEN_SECONDS);
       else if (tNow > target) tNow = Math.max(target, tNow - dt / OPEN_SECONDS);
       if (rattle > 0) rattle = Math.max(0, rattle - dt / 0.4);
-      place();
+      place(tNow === target);
       ctx.state.set(`door.${d.id}.t`, tNow);
       const done = tNow === target && rattle === 0;
       if (done) ctx.invalidate('all');

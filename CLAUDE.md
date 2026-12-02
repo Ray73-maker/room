@@ -63,6 +63,26 @@
 - 빌드한 결과물(실행에 필요한 파일만)을 `gh-pages` 브랜치에 올리면 주소에 반영돼요. 소스 코드는 `main`에 둬요.
 - `gh-pages`에는 `.nojekyll` 파일을 남겨 둬요.
 
+## 실행과 확인
+
+- 준비: `npm install`
+- 시험: `npm test` (해 위치, 충돌 계산, 주소 값)
+- 실제 입력 시험: `npm run smoke` (걷기, 수그리기, 뛰기, 문, 스위치, 터치)
+- 화면 찍기: `npm run capture -- --out <폴더> --spots entry,bed --times noon,night --size 683x512`. 자리와 시각을 안 주면 전부 찍어요. 찍은 것은 저장소 밖에 둬요.
+- 올리기: `npm run deploy -- "올리는 이유"` (빌드해서 `gh-pages`에 올려요)
+- 보면서 고치기: `npm run dev`
+- 주소 값: `?t=16:45`, `?t=2026-12-02T16:45`, `?cam=desk`, `?lights=on|off`, `?door=open|closed`, `?debug=1`(진단 화면), `?hud=0`, `?q=low|mid|high`. `#t-1645--lights-on`처럼 # 뒤에 써도 돼요.
+
+## 구조
+
+- `src/layout.js`: 치수와 배치. 숫자는 여기에만 둬요.
+- `src/main.js`: 시작하는 곳. `src/app/`의 ctx 꾸러미(장면, 카메라, 상태, 시각, 재질, 조작)를 만들어 모든 모듈에 넘겨요.
+- `src/world/`: 벽·바닥·천장(`shell.js`), 창, 문, 등과 스위치. `src/furniture/`: 가구 하나에 파일 하나.
+- `src/parts.js`: 방에 놓이는 것들의 목록. 새 물건은 `src/furniture/`에 `create(ctx)`를 내보내는 파일을 만들고 여기에 한 줄 더해요.
+- `src/lighting/basic.js`: 1단계의 어림 조명. 2단계에서 `daylight.js`, `estimate.js`의 실제 밝기 계산과 반사광으로 바꿔요.
+- `src/player/`: 걷기 조작과 충돌 계산. `src/interact/`: 눌러 쓰기. `src/ui/`: 화면 글.
+- `notes/`: 진행 기록(`진행.md`), 처음에 정한 구조 약속(`contract.md`), 조사 노트.
+
 ## 토큰을 아끼는 방법
 
 사용자의 토큰이 작업 도중에 떨어질 수 있어요(2026-12-02에 사용자가 당부함). 그래서 이렇게 해요.
