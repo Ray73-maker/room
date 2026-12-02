@@ -1,0 +1,128 @@
+// 문: 현관문(철문, 잠겨 있어요)과 방 사이 문(눌러서 여닫아요).
+import { Group } from 'three';
+import { box, wallMapper, wallsById } from './util.js';
+
+const OPEN_SECONDS = 0.85;
+const ease = (t) => t * t * (3 - 2 * t);
+
+export function create(ctx) {
+  const L = ctx.layout;
+  const walls = wallsById(L);
+  const group = new Group();
+  group.name = '문';
+  const updaters = [];
+
+  for (const d of L.DOORS) {
+    const wall = walls[d.wall];
+    const entrance = d.kind === 'entrance';
+    const spec = entrance ? L.ENTRANCE_DOOR_SPEC : L.DOOR_SPEC;
+    const j = spec.jamb, t = spec.leafThickness, T = wall.along === 'x' ? wall.z1 - wall.z0 : wall.x1 - wall.x0;
+    const m = wallMapper(wall, [-d.swing[0], 0, -d.swing[2]]); // 문이 열리는 쪽을 방 안으로 봐요
+    const frameMat = ctx.materials.get('doorFrame');
+    let leafMat = ctx.materials.get('doorLeaf');
+    let steelFrame = frameMat;
+    if (entrance) {
+      leafMat = ctx.materials.clone('doorLeaf');
+      leafMat.color.set(0xd9d6cd);
+      steelFrame = ctx.materials.clone('doorFrame');
+      steelFrame.color.set(0x9a9da0);
+    }
+    const f = (u0, u1, v0, v1, n0, n1, material, o) => box(group, ...m(u0, u1, v0, v1, n0, n1), material, { name: `${d.name} 틀`, ...o });
+    f(d.a0, d.a0 + j, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
+    f(d.a1 - j, d.a1, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
+    f(d.a0, d.a1, d.head - j, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
+    if (entrance) f(d.a0, d.a1, 0, spec.threshold, -0.012, T, steelFrame);
+
+    // 문짝은 경첩을 축으로 도는 묶음 안에 만들어요. 닫힌 문짝은 묶음의 +u 쪽으로 뻗어요.
+    const hingeU = d.hingeAt === 'a0' ? d.a0 + j : d.a1 - j;
+    const dirU = d.hingeAt === 'a0' ? 1 : -1;
+    const width = d.a1 - d.a0 - 2 * j;
+    const [hx0, hx1, , , hz0, hz1] = m(hingeU, hingeU, 0, 0, 0, 0);
+    const pivot = new Group();
+    pivot.name = d.name;
+    pivot.position.set((hx0 + hx1) / 2, 0, (hz0 + hz1) / 2);
+    group.add(pivot);
+    const alongX = wall.along === 'x';
+    const sx = d.swing[0], sz = d.swing[2];
+    // 문짝 상자: 벽을 따라 width만큼. 두께는 열리는 쪽의 반대편(벽 속)으로 둬서 문틀 안에 들어가게 해요.
+    const lo = Math.min(0, dirU * width), hi = Math.max(0, dirU * width);
+    const leaf = alongX
+      ? box(pivot, lo, hi, entrance ? 0.02 : spec.floorGap, d.head - j - 0.003, Math.min(0, -sz * t), Math.max(0, -sz * t), leafMat, { moving: true, name: `${d.name} 문짝` })
+      : box(pivot, Math.min(0, -sx * t), Math.max(0, -sx * t), spec.floorGap ?? 0.02, d.head - j - 0.003, lo, hi, leafMat, { moving: true, name: `${d.name} 문짝` });
+    // 손잡이와 현관문에 붙는 것들 (문짝 기준 좌표: a는 경첩에서 떨어진 거리, 양쪽 면에)
+    const metal = ctx.materials.get('metalHandle');
+    const dark = ctx.materials.get('plasticDark');
+    const part = (a0, a1, y0, y1, n0, n1, material) => {
+      const u0 = Math.min(dirU * a0, dirU * a1), u1 = Math.max(dirU * a0, dirU * a1);
+      for (const side of entrance ? [1] : [1, -1]) {
+        // side 1은 열리는 쪽 면, -1은 반대쪽 면
+        const s = alongX ? sz : sx;
+        const p0 = side > 0 ? s * n0 : -s * t - s * n0;
+        const p1 = side > 0 ? s * n1 : -s * t - s * n1;
+        if (alongX) box(pivot, u0, u1, y0, y1, Math.min(p0, p1), Math.max(p0, p1), material, { moving: true, cast: false });
+        else box(pivot, Math.min(p0, p1), Math.max(p0, p1), y0, y1, u0, u1, material, { moving: true, cast: false });
+      }
+    };
+    const hh = spec.handleHeight;
+    part(width - 0.2, width - 0.06, hh - 0.012, hh + 0.008, 0.04, 0.058, metal);
+    part(width - 0.085, width - 0.06, hh - 0.014, hh + 0.01, 0, 0.045, metal);
+    if (entrance) {
+      part(width - 0.15, width - 0.06, spec.lockHeight - 0.09, spec.lockHeight + 0.1, 0, 0.042, dark); // 도어락 안쪽 몸체
+      part(0.04, 0.3, d.head - j - 0.1, d.head - j - 0.04, 0, 0.06, metal); // 도어 클로저
+      part(0.28, 0.6, d.head - j - 0.047, d.head - j - 0.032, 0.03, 0.045, metal);
+      part(width / 2 - 0.012, width / 2 + 0.012, spec.peepholeHeight - 0.012, spec.peepholeHeight + 0.012, 0, 0.008, dark); // 내다보는 구멍
+      part(width - 0.14, width - 0.05, spec.latchHeight - 0.02, spec.latchHeight + 0.02, 0, 0.03, metal); // 걸쇠
+    }
+
+    // 여닫기
+    const sign = alongX ? Math.sign(-sz * dirU) : Math.sign(sx * dirU);
+    const openAngle = ((d.openDeg ?? 90) * Math.PI) / 180;
+    let tNow = ctx.state.get(`door.${d.id}.open`) ? 1 : 0;
+    let rattle = 0;
+    let frame = 0;
+    const place = () => {
+      const angle = sign * openAngle * ease(tNow) + (rattle > 0 ? Math.sin(rattle * 40) * 0.012 * rattle : 0);
+      pivot.rotation.y = angle;
+      const cos = Math.cos(pivot.rotation.y), sin = Math.sin(pivot.rotation.y);
+      // 닫힌 방향 벡터를 돌려 문짝 끝 자리를 구해요 (y축 회전: x' = x cos + z sin, z' = -x sin + z cos)
+      const cx = alongX ? dirU * width : 0, cz = alongX ? 0 : dirU * width;
+      ctx.collision.setDynamic(d.id, {
+        type: 'segment',
+        x0: pivot.position.x, z0: pivot.position.z,
+        x1: pivot.position.x + cx * cos + cz * sin, z1: pivot.position.z - cx * sin + cz * cos,
+        thickness: t,
+      });
+    };
+    place();
+    ctx.state.set(`door.${d.id}.t`, tNow);
+
+    ctx.interact.add(pivot, {
+      id: `door.${d.id}`,
+      label: () => (ctx.state.get(`door.${d.id}.locked`) ? '잠긴 문' : ctx.state.get(`door.${d.id}.open`) ? '문 닫기' : '문 열기'),
+      onUse: () => {
+        if (ctx.state.get(`door.${d.id}.locked`)) {
+          rattle = 1;
+          ctx.hud.toast('문이 잠겨 있어요');
+          return;
+        }
+        ctx.state.set(`door.${d.id}.open`, !ctx.state.get(`door.${d.id}.open`));
+      },
+    });
+
+    updaters.push((dt) => {
+      const target = ctx.state.get(`door.${d.id}.open`) && !ctx.state.get(`door.${d.id}.locked`) ? 1 : 0;
+      const moving = tNow !== target || rattle > 0;
+      if (!moving) return;
+      if (tNow < target) tNow = Math.min(target, tNow + dt / OPEN_SECONDS);
+      else if (tNow > target) tNow = Math.max(target, tNow - dt / OPEN_SECONDS);
+      if (rattle > 0) rattle = Math.max(0, rattle - dt / 0.4);
+      place();
+      ctx.state.set(`door.${d.id}.t`, tNow);
+      const done = tNow === target && rattle === 0;
+      if (done) ctx.invalidate('all');
+      else if (frame++ % 3 === 0) ctx.invalidate('shadows');
+    });
+  }
+
+  return { object3d: group, update: (dt) => updaters.forEach((fn) => fn(dt)) };
+}

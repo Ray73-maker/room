@@ -9,7 +9,8 @@
     "build": "node tools/build.mjs",
     "build:single": "node tools/build.mjs --single",
     "capture": "node tools/capture.mjs",
-    "test": "node --test"
+    "test": "node --test",
+    "deploy": "node tools/deploy.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

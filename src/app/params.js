@@ -71,6 +71,31 @@ function positiveNumber(value) {
  * @param {string} search 예: '?t=12:20&cam=window'
  * @param {Date} now 오늘 날짜를 정할 기준 순간
  */
+/**
+ * 주소의 # 뒤 값을 ? 뒤 값과 같은 꼴로 바꿔요. Claude 페이지처럼 ? 값을 못 쓰는 곳을 위한 것이에요.
+ *   #t-1645  →  t=16:45        #cam-desk  →  cam=desk        여러 개는 --로 이어요: #t-1645--lights-on
+ */
+export function hashToSearch(hash = '') {
+  const out = new URLSearchParams();
+  for (const token of String(hash).replace(/^#/, '').split('--')) {
+    const i = token.indexOf('-');
+    if (i <= 0) continue;
+    const key = token.slice(0, i).toLowerCase();
+    let value = token.slice(i + 1);
+    if (key === 't' && /^\d{3,4}$/.test(value)) value = `${value.slice(0, -2)}:${value.slice(-2)}`;
+    if (key === 'date' && /^\d{8}$/.test(value)) value = `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6)}`;
+    out.set(key, value);
+  }
+  return out.toString();
+}
+
+/** ? 뒤 값과 # 뒤 값을 합쳐요. 같은 이름이 둘 다 있으면 ? 뒤 값을 써요. */
+export function mergeSearch(search = '', hash = '') {
+  const merged = new URLSearchParams(hashToSearch(hash));
+  for (const [k, v] of new URLSearchParams(search)) merged.set(k, v);
+  return merged.toString();
+}
+
 export function parseParams(search = '', now = new Date()) {
   const q = new URLSearchParams(search);
   const capture = q.get('capture') === '1';

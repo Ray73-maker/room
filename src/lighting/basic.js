@@ -1,0 +1,157 @@
+// 1단계의 기본 조명이에요. 해 위치에 맞는 햇빛과 그림자, 하늘빛, 방의 등, 하늘색 배경.
+// 밝기 값은 눈으로 맞춘 어림값이에요. 2단계에서 실제 밝기 단위와 반사광 계산으로 바꿔요.
+import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, Group, HemisphereLight, MathUtils, PMREMGenerator, PointLight, SpotLight, Vector3 } from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { sunPosition, sunDirection } from '../sun.js';
+
+const { clamp, smoothstep, lerp } = MathUtils;
+const SHADOW_STEP_DEG = 0.15; // 해가 이만큼 움직이면 그림자를 다시 그려요
+
+export function create(ctx) {
+  const L = ctx.layout;
+  const H = L.CEILING_H;
+  const group = new Group();
+  group.name = '조명';
+
+  const xs = L.WALLS.flatMap((w) => [w.x0, w.x1]), zs = L.WALLS.flatMap((w) => [w.z0, w.z1]);
+  const center = new Vector3((Math.min(...xs) + Math.max(...xs)) / 2, 0, (Math.min(...zs) + Math.max(...zs)) / 2);
+  const reach = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)) / 2 + 1.5;
+
+  // 햇빛
+  const sun = new DirectionalLight(0xffffff, 0);
+  sun.name = '햇빛';
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(ctx.quality.sunShadowSize, ctx.quality.sunShadowSize);
+  Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 60 });
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.015;
+  sun.shadow.radius = 2.5;
+  sun.target.position.copy(center);
+  group.add(sun, sun.target);
+
+  // 하늘빛과 방 안에 퍼진 빛(어림)
+  const hemi = new HemisphereLight(0xe3ecff, 0xe6dfd3, 0);
+  const ambient = new AmbientLight(0xffffff, 0);
+  const bounce = new PointLight(0xffe2bd, 0, 0, 2); // 햇빛이 바닥에 닿아 방을 밝히는 것을 흉내 내요
+  group.add(hemi, ambient, bounce);
+
+  // 방의 등. 켜고 끌 때 재질을 다시 만들지 않도록 늘 장면에 두고 밝기만 바꿔요.
+  const lamps = [];
+  for (const def of L.LIGHTS) {
+    if (def.kind === 'ceiling') {
+      const light = new PointLight(new Color(1, 0.96, 0.91), 0, 0, 2);
+      light.position.set(def.x, H - 0.13, def.z);
+      light.castShadow = true;
+      light.shadow.mapSize.set(512, 512);
+      light.shadow.camera.near = 0.05;
+      light.shadow.camera.far = 9;
+      light.shadow.bias = -0.003;
+      light.name = def.name;
+      group.add(light);
+      lamps.push({ def, light, full: 7 });
+    } else {
+      const deskH = L.FURNITURE.desk.h;
+      const light = new SpotLight(new Color(1, 0.83, 0.62), 0, 0, 1.0, 0.7, 2);
+      light.position.set(def.x - 0.2, deskH + 0.37, def.z);
+      light.target.position.set(def.x - 0.36, deskH, def.z);
+      light.name = def.name;
+      group.add(light, light.target);
+      lamps.push({ def, light, full: 9 });
+    }
+  }
+
+  // 금속과 유리에 비칠 주변 빛(코드로 만든 것). 밝기는 낮과 밤, 등에 따라 바꿔요.
+  const pmrem = new PMREMGenerator(ctx.renderer);
+  ctx.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+
+  // 1단계의 어림 밝기에는 대비가 또렷한 쪽이 잘 맞아요. 2단계에서 빛을 다시 만들 때 함께 다시 정해요.
+  ctx.renderer.toneMapping = ACESFilmicToneMapping;
+
+  const background = new Color(0xbcd3ea);
+  ctx.scene.background = background;
+  const DAY = new Color(0xbcd3ea), NIGHT = new Color(0x0a0d16), DUSK = new Color(0xf0a070);
+
+  const dir = new Vector3();
+  const lastShadowDir = new Vector3(0, -1, 0);
+  let lastShadowVersion = -1;
+  const hit = new Vector3();
+
+  function update(dt) {
+    const p = sunPosition(ctx.time.now());
+    dir.set(...sunDirection(p.azimuth, p.elevation));
+    const el = p.elevation;
+    const dayFactor = smoothstep(el, -6, 6);
+    const low = clamp(1 - el / 30, 0, 1);
+
+    const sunPower = 5.5 * smoothstep(el, -1, 8) * (0.5 + 0.5 * smoothstep(el, 0, 30));
+    sun.color.setRGB(1, 0.94 - 0.2 * low, 0.86 - 0.42 * low);
+    sun.intensity = sunPower;
+    // 해가 진 뒤에는 빛이 아래에서 올라오지 않게 방향을 지평선 위로 붙들어 둬요.
+    const y = Math.max(dir.y, 0.03);
+    sun.position.copy(center).add(hit.set(dir.x, y, dir.z).normalize().multiplyScalar(30));
+
+    hemi.intensity = 0.04 + 0.5 * dayFactor;
+    ambient.intensity = 0.02 + 0.1 * dayFactor;
+
+    // 햇빛이 들어오는 창을 찾아, 그 빛이 닿는 바닥 근처에 되비친 빛을 둬요.
+    bounce.intensity = 0;
+    if (sunPower > 0.2 && dir.y > 0.03) {
+      let best = null, bestDot = 0.15;
+      for (const w of L.WINDOWS) {
+        const d = w.facing[0] * dir.x + w.facing[2] * dir.z;
+        if (d > bestDot) { best = w; bestDot = d; }
+      }
+      if (best) {
+        const wall = L.WALLS.find((x) => x.id === best.wall);
+        const mid = (best.a0 + best.a1) / 2;
+        if (wall.along === 'x') hit.set(mid, best.sill + 0.3, best.facing[2] > 0 ? wall.z0 : wall.z1);
+        else hit.set(best.facing[0] > 0 ? wall.x0 : wall.x1, best.sill + 0.3, mid);
+        hit.addScaledVector(dir, -hit.y / dir.y);
+        const room = L.ROOMS[best.room];
+        bounce.position.set(clamp(hit.x, room.x0 + 0.4, room.x1 - 0.4), 0.45, clamp(hit.z, room.z0 + 0.4, room.z1 - 0.4));
+        bounce.color.copy(sun.color);
+        bounce.intensity = 0.9 * sunPower * bestDot;
+      }
+    }
+
+    // 등: 상태에 맞춰 부드럽게 켜고 꺼요.
+    let lampsOn = 0;
+    const k = 1 - Math.exp(-dt * 14);
+    for (const lamp of lamps) {
+      const on = !!ctx.state.get(`light.${lamp.def.id}.on`);
+      if (on) lampsOn++;
+      lamp.light.intensity = lerp(lamp.light.intensity, on ? lamp.full : 0, dt > 0 ? k : 1);
+    }
+
+    ctx.scene.environmentIntensity = 0.03 + 0.16 * dayFactor + 0.07 * lampsOn;
+
+    // 하늘색: 낮, 해 질 녘, 밤
+    background.copy(NIGHT).lerp(DAY, dayFactor).lerp(DUSK, 0.55 * clamp(1 - Math.abs(el - 1) / 9, 0, 1) * smoothstep(el, -8, -2));
+
+    // 불을 다 끈 밤에는 눈이 어둠에 익듯 조금 밝게 보여요.
+    const wanted = 1 + 1.3 * (1 - dayFactor) * (lampsOn ? 0 : 1);
+    const r = ctx.renderer;
+    r.toneMappingExposure = lerp(r.toneMappingExposure, wanted, dt > 0 ? 1 - Math.exp(-dt * 1.5) : 1);
+
+    // 다른 모듈이 읽는 해의 상태
+    const s = ctx.sun;
+    s.azimuth = p.azimuth;
+    s.elevation = el;
+    s.dir.copy(dir);
+    s.illuminance = sunPower;
+    s.color.copy(sun.color);
+    s.isUp = el > 0;
+
+    // 그림자는 해가 눈에 띄게 움직였거나 무언가 바뀌었을 때만 다시 그려요.
+    const moved = Math.acos(clamp(lastShadowDir.dot(dir), -1, 1)) * MathUtils.RAD2DEG;
+    if (moved > SHADOW_STEP_DEG || ctx.versions.shadows !== lastShadowVersion) {
+      lastShadowDir.copy(dir);
+      lastShadowVersion = ctx.versions.shadows;
+      ctx.view.requestShadowUpdate();
+    }
+  }
+
+  update(0);
+  return { object3d: group, update };
+}

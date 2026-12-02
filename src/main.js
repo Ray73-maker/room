@@ -1,0 +1,130 @@
+// 시작하는 곳이에요. 방을 만들고, 매 프레임 움직이고 그려요.
+import { Vector3 } from 'three';
+import { parseParams, mergeSearch } from './app/params.js';
+import { createContext, DEFAULT_FOV } from './app/context.js';
+import { formatClock, kstIso } from './app/time.js';
+import { PARTS } from './parts.js';
+import * as shell from './world/shell.js';
+import * as lighting from './lighting/basic.js';
+
+const errors = (window.__errors = []);
+window.addEventListener('error', (e) => errors.push(String(e.message || e.error)));
+window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason)));
+
+const boot = document.getElementById('boot');
+
+function start() {
+  const params = parseParams(mergeSearch(location.search, location.hash));
+  const canvas = document.getElementById('view');
+  const ctx = createContext({ canvas, params });
+  if (params.debug || params.capture) window.__room = ctx;
+  for (const w of params.warnings) ctx.hud.toast(w, 4000);
+
+  // 조명을 가장 먼저 움직여야 다른 것들이 그 프레임의 해 위치를 읽어요.
+  const parts = [];
+  for (const module of [lighting, shell, ...PARTS]) {
+    const part = module.create(ctx);
+    if (!part) continue;
+    if (part.object3d) ctx.scene.add(part.object3d);
+    parts.push(part);
+  }
+
+  // 찍는 자리에서 시작하기 (cam=이름)
+  const spot = params.cam ? ctx.layout.CAPTURE_SPOTS.find((s) => s.id === params.cam) : null;
+  if (spot) {
+    const dir = new Vector3(spot.look[0] - spot.pos[0], spot.look[1] - spot.pos[1], spot.look[2] - spot.pos[2]).normalize();
+    const pose = { x: spot.pos[0], z: spot.pos[2], yaw: Math.atan2(-dir.x, -dir.z), pitch: Math.asin(dir.y) };
+    ctx.player.setPose(pose);
+    if (params.capture) {
+      ctx.camera.position.set(...spot.pos);
+      ctx.camera.fov = spot.fov ?? DEFAULT_FOV;
+      ctx.camera.updateProjectionMatrix();
+    }
+  }
+
+  // 주소의 # 값이 바뀌면 새 값으로 다시 시작해요.
+  window.addEventListener('hashchange', () => location.reload());
+
+  const debug = params.debug ? makeDebug(ctx) : null;
+  let last = performance.now();
+  let frames = 0;
+  const startedAt = last;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+    const frameMs = now - last;
+    last = now;
+
+    ctx.time.update(dt);
+    for (const part of parts) part.update?.(dt);
+    ctx.player.update(dt);
+    if (spot && params.capture) ctx.camera.position.set(...spot.pos);
+    ctx.runUpdaters(dt);
+    ctx.interact.update?.(dt);
+    ctx.hud.update(dt);
+    ctx.view.render(ctx.scene, ctx.camera);
+    ctx.view.adapt(frameMs);
+    debug?.(frameMs);
+
+    frames++;
+    if (frames === 2 && boot) {
+      boot.classList.add('done');
+      setTimeout(() => boot.remove(), 600);
+    }
+    // 화면 찍기: 준비가 다 끝나고 몇 장 그린 뒤에 알려요.
+    if (params.capture && !window.__captureReady && frames >= 6 && ctx.busyCount === 0) {
+      window.__captureInfo = {
+        spot: params.cam,
+        time: kstIso(ctx.time.now()),
+        sun: { azimuth: ctx.sun.azimuth, elevation: ctx.sun.elevation },
+        ...ctx.view.stats(),
+        settleMs: Math.round(now - startedAt),
+      };
+      window.__captureReady = true;
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+// 진단 화면 (debug=1): 아이패드에서 생긴 문제를 멀리서 알아보는 데 써요.
+function makeDebug(ctx) {
+  const el = document.createElement('pre');
+  el.style.cssText =
+    'position:fixed;left:calc(8px + env(safe-area-inset-left,0px));top:calc(44px + env(safe-area-inset-top,0px));margin:0;padding:8px 10px;' +
+    'background:rgba(0,0,0,0.6);color:#e8f0e8;font:11px/1.45 ui-monospace,Menlo,monospace;border-radius:8px;pointer-events:none;z-index:9;white-space:pre-wrap;max-width:70vw';
+  document.body.appendChild(el);
+  const gl = ctx.view.gl;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const ext = (name) => (gl.getExtension(name) ? '됨' : '안 됨');
+  let acc = 0, n = 0, shown = 0;
+  return (frameMs) => {
+    acc += frameMs;
+    n++;
+    if (acc < 500) return;
+    const ms = acc / n;
+    acc = 0;
+    n = 0;
+    const s = ctx.view.stats();
+    const pose = ctx.player.getPose();
+    el.textContent = [
+      `그리는 장치: ${gpu}`,
+      `한 장 ${ms.toFixed(1)} ms (초당 ${(1000 / ms).toFixed(0)}장) · 화소 배율 ${ctx.view.pixelRatio.toFixed(2)} · 품질 ${ctx.quality.tier}`,
+      `그리기 ${s.calls}번 · 삼각형 ${s.triangles} · 질감 ${s.textures} · 셰이더 ${s.programs}`,
+      `시각 ${formatClock(ctx.time.now(), true)} · 해 방위각 ${ctx.sun.azimuth.toFixed(1)}° 고도 ${ctx.sun.elevation.toFixed(1)}°`,
+      `자리 x ${pose.x.toFixed(2)} z ${pose.z.toFixed(2)} · 방향 ${((pose.yaw * 180) / Math.PI).toFixed(0)}°`,
+      `float 그리기 ${ext('EXT_color_buffer_float')} · half float 그리기 ${ext('EXT_color_buffer_half_float')} · float 부드럽게 ${ext('OES_texture_float_linear')}`,
+      `오류 ${window.__errors.length}건${window.__errors.length ? ': ' + window.__errors[window.__errors.length - 1] : ''}`,
+    ].join('\n');
+    shown++;
+  };
+}
+
+try {
+  start();
+} catch (e) {
+  errors.push(String(e && e.stack ? e.stack : e));
+  if (boot) boot.textContent = '방을 여는 데 문제가 생겼어요.\n' + String(e && e.message ? e.message : e);
+  throw e;
+}

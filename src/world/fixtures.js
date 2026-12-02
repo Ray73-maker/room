@@ -1,0 +1,53 @@
+// 건물에 붙어 있는 것들: 천장 등, 벽 스위치, 콘센트.
+import { Group } from 'three';
+import { box } from './util.js';
+
+export function create(ctx) {
+  const L = ctx.layout;
+  const H = L.CEILING_H;
+  const group = new Group();
+  group.name = '등과 스위치';
+
+  // 천장 등: 켜면 판이 밝게 빛나요. (빛 자체는 src/lighting 에서 만들어요)
+  for (const def of L.LIGHTS.filter((x) => x.kind === 'ceiling')) {
+    const s = def.size / 2;
+    const material = ctx.materials.clone('ledDiffuser');
+    box(group, def.x - s, def.x + s, H - 0.05, H - 0.001, def.z - s, def.z + s, material, { cast: false, r: 0.01, name: def.name });
+    const apply = (on) => { material.emissiveIntensity = on ? 1.6 : 0.02; };
+    apply(ctx.state.get(`light.${def.id}.on`));
+    ctx.state.on(`light.${def.id}.on`, apply);
+  }
+
+  // 스위치: 누르면 불을 켜고 꺼요.
+  for (const sw of L.SWITCHES) {
+    const node = new Group();
+    node.name = '스위치';
+    node.position.set(sw.x, sw.y, sw.z);
+    node.rotation.y = Math.atan2(sw.face[0], sw.face[2]); // 판의 앞면(+z)이 방 안을 보게 돌려요
+    group.add(node);
+    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true });
+    const rocker = box(node, -0.02, 0.02, -0.03, 0.03, 0.006, 0.014, ctx.materials.get('plasticWhite'), { cast: false, moving: true });
+    const key = `light.${sw.light}.on`;
+    const apply = (on) => { rocker.rotation.x = on ? -0.14 : 0.14; };
+    apply(ctx.state.get(key));
+    ctx.state.on(key, apply);
+    ctx.interact.add(node, {
+      id: sw.id,
+      label: () => (ctx.state.get(key) ? '불 끄기' : '불 켜기'),
+      onUse: () => { ctx.state.set(key, !ctx.state.get(key)); ctx.invalidate('gi'); },
+    });
+  }
+
+  // 콘센트
+  for (const o of L.OUTLETS) {
+    const node = new Group();
+    node.name = '콘센트';
+    node.position.set(o.x, o.y, o.z);
+    node.rotation.y = Math.atan2(o.face[0], o.face[2]);
+    group.add(node);
+    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true });
+    for (const y of [-0.026, 0.026]) box(node, -0.018, 0.018, y - 0.018, y + 0.018, 0.006, 0.01, ctx.materials.get('plasticWhite'), { cast: false, moving: true, r: 0.017 });
+  }
+
+  return { object3d: group };
+}
