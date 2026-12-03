@@ -1,6 +1,7 @@
 // 걷고 둘러보는 조작이에요.
 //   키보드·마우스: 화면을 누르면 마우스가 잡혀요. W A S D로 걷고, Shift로 달리고, C로 수그리고, 스페이스로 뛰어올라요. E나 누르기로 물건을 써요.
-//   터치: 왼쪽 아래에 늘 보이는 이동 막대를 끌면 걷고(끝까지 밀면 달려요), 그 밖의 화면을 끌면 둘러보고, 톡 누르면 물건을 써요.
+//   터치: 왼쪽 아래에 늘 보이는 이동 막대를 끌면 걷고, 그 밖의 화면을 끌면 둘러보고, 톡 누르면 물건을 써요.
+//         달리기는 오른쪽 아래의 달리기 버튼으로 켜고 꺼요. 걷는 중인지 달리는 중인지는 이동 막대 아래 글에 나와요.
 //         걷기와 둘러보기가 헷갈리지 않도록, 걷기는 이동 막대에서만 시작돼요.
 import { isTouchDevice } from '../ui/hud.js';
 
@@ -24,6 +25,9 @@ export function createPlayer(ctx) {
   const vel = { x: 0, z: 0 };
   let eye = P.eyeHeight;
   let crouching = false;
+  let runOn = false; // 달리기 버튼으로 켠 상태
+  let fovNow = ctx.camera.fov;
+  const baseFov = ctx.camera.fov;
   let jumpY = 0;
   let jumpV = 0;
 
@@ -35,6 +39,9 @@ export function createPlayer(ctx) {
   const looks = new Map(); // 터치로 둘러보는 손가락들
   let hoverTimer = 0;
   let crouchBtn = null;
+  let runBtn = null;
+  let stickEl = null;
+  let moveLabel = null;
   const touchUi = typeof document !== 'undefined' && isTouchDevice() && ctx.params.hud !== false && !ctx.params.capture;
   const home = { x: 0, y: 0 }; // 이동 막대의 가운데(화면 좌표)
 
@@ -59,7 +66,8 @@ export function createPlayer(ctx) {
       apply();
     },
     jump,
-    setCrouch(on) { crouching = !!on; refreshButtons(); },
+    setCrouch(on) { crouching = !!on; if (crouching) runOn = false; refreshButtons(); },
+    setRun(on) { runOn = !!on; if (runOn) crouching = false; refreshButtons(); },
   };
 
   const active = () => api.enabled && !ctx.params.capture;
@@ -81,7 +89,7 @@ export function createPlayer(ctx) {
   function isRunning() {
     if (crouching) return false;
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) return true;
-    return !!stick && Math.hypot(stick.dx, stick.dy) > STICK_RADIUS * 0.92;
+    return runOn;
   }
 
   function wish() {
@@ -134,6 +142,14 @@ export function createPlayer(ctx) {
     eye += (targetEye - eye) * (1 - Math.exp(-dt * 9));
     apply();
 
+    // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
+    const fovWanted = baseFov + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
+    if (Math.abs(fovWanted - fovNow) > 0.02) {
+      fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 6));
+      ctx.camera.fov = fovNow;
+      ctx.camera.updateProjectionMatrix();
+    }
+
     hoverTimer -= dt;
     if (locked && hoverTimer <= 0) {
       hoverTimer = 0.12;
@@ -148,6 +164,7 @@ export function createPlayer(ctx) {
     if (!touchUi) { ctx.hud.setStick(null); return; }
     ctx.hud.setStick({ x: home.x, y: home.y, dx: stick ? stick.dx : 0, dy: stick ? stick.dy : 0, radius: STICK_RADIUS });
     stickEl?.classList.toggle('is-moving', !!stick);
+    stickEl?.classList.toggle('is-running', isRunning());
   }
   function moveStick(clientX, clientY) {
     let dx = clientX - home.x, dy = clientY - home.y;
@@ -157,8 +174,6 @@ export function createPlayer(ctx) {
     stick.dy = dy;
     drawStick();
   }
-  let stickEl = null;
-  let moveLabel = null;
   function placeStick() {
     // 화면 가장자리의 안전 영역(둥근 모서리, 홈 막대)을 피해서 놓아요.
     const probe = document.createElement('div');
@@ -180,12 +195,14 @@ export function createPlayer(ctx) {
     style.textContent = `
       .room-hud-stick.is-on { opacity: 0.6; }
       .room-hud-stick.is-on.is-moving { opacity: 1; }
+      .room-hud-stick.is-running .room-hud-stick-knob { background: rgba(255, 205, 96, 0.95); }
+      .room-move-label.is-running { background: rgba(255, 205, 96, 0.92); color: #17181b; }
       .room-move-label { position: fixed; transform: translateX(-50%); padding: 3px 9px; border-radius: 10px; background: rgba(20,22,26,0.42); color: #f4f3ef; font: 600 12px/1.2 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; pointer-events: none; white-space: nowrap; }
     `;
     document.head.appendChild(style);
     moveLabel = document.createElement('div');
     moveLabel.className = 'room-move-label';
-    moveLabel.textContent = '이동';
+    moveLabel.textContent = '걷기';
     (document.getElementById('ui') ?? document.body).appendChild(moveLabel);
     stickEl = document.querySelector('.room-hud-stick');
     placeStick();
@@ -194,8 +211,15 @@ export function createPlayer(ctx) {
   }
 
   // ── 수그리기와 뛰어오르기 버튼 (터치 화면에서만 보여요)
+  // 버튼과 이동 막대 아래 글을 지금 상태에 맞춰요.
   function refreshButtons() {
     if (crouchBtn) crouchBtn.classList.toggle('is-on', crouching);
+    if (runBtn) runBtn.classList.toggle('is-on', runOn);
+    if (moveLabel) {
+      moveLabel.textContent = crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기';
+      moveLabel.classList.toggle('is-running', runOn && !crouching);
+    }
+    if (touchUi) drawStick();
   }
   if (touchUi) {
     const style = document.createElement('style');
@@ -216,8 +240,9 @@ export function createPlayer(ctx) {
       wrap.appendChild(b);
       return b;
     };
-    make('뛰기', '뛰어오르기', jump);
+    make('점프', '뛰어오르기', jump);
     crouchBtn = make('수그리기', '수그리기', () => api.setCrouch(!crouching));
+    runBtn = make('달리기', '달리기 켜고 끄기', () => api.setRun(!runOn));
     (document.getElementById('ui') ?? document.body).appendChild(wrap);
   }
 

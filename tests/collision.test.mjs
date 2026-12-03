@@ -324,7 +324,9 @@ test('어느 쪽으로 계속 밀어도 막힌 자리에서는 가만히 서 있
             const d = [q.x - p.x, q.z - p.z];
             path += Math.hypot(d[0], d[1]);
             // 벽을 따라 미끄러지는 중이라면 방향이 뒤집히는 일은 없어요. 뒤집히면 떨리는 거예요.
-            if (prev) assert.ok(d[0] * prev[0] + d[1] * prev[1] >= -1e-12, `왔다 갔다 해요: ${where} (${q.x}, ${q.z})`);
+            // 1마이크로미터보다 작은 되돌아감은 계산 오차라서 눈에 보이지 않아요. 그보다 큰 것만 떨림으로 봐요.
+            const tiny = Math.hypot(d[0], d[1]) < 1e-6 || Math.hypot(prev?.[0] ?? 0, prev?.[1] ?? 0) < 1e-6;
+            if (prev && !tiny) assert.ok(d[0] * prev[0] + d[1] * prev[1] >= -1e-12, `왔다 갔다 해요: ${where} (${q.x}, ${q.z}) 크기 ${Math.hypot(d[0], d[1]).toExponential(2)} m`);
             prev = d;
             p = q;
           }

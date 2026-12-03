@@ -43,7 +43,9 @@ try {
   await page.keyboard.down('KeyW');
   const walked = await until(page, (z) => window.__room.player.getPose().z > z + 0.5, p0.z);
   check('W로 앞으로 걸음', walked);
-  await sleep(9000);
+  // 벽에 닿아 더 나아가지 않을 때까지 기다려요(느린 환경에서도 끝까지 가게).
+  await until(page, () => window.__room.player.getPose().z > 3.5, null, 40000);
+  await sleep(1500);
   await page.keyboard.up('KeyW');
   const p1 = await pose(page);
   check('남쪽 벽에서 멈춤', p1.z < 3.8 - 0.2 && p1.z > 3.3, `z=${p1.z.toFixed(2)}`);
@@ -128,7 +130,14 @@ try {
   const touch = (type, id, x, y) => tp.evaluate(([t, i, cx, cy]) => {
     document.getElementById('view').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true }));
   }, [type, id, x, y]);
-  check('수그리기·뛰기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 2);
+  check('점프·수그리기·달리기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 3);
+  // 달리기는 버튼으로만 켜져요. 이동 막대를 끝까지 밀어도 걷기예요.
+  const label = () => tp.evaluate(() => document.querySelector('.room-move-label').textContent);
+  check('처음에는 걷기로 표시', (await label()) === '걷기');
+  await tp.locator('.room-actions button').nth(2).dispatchEvent('pointerdown');
+  check('달리기 버튼을 켜면 달리기로 표시', (await label()) === '달리기' && (await tp.evaluate(() => window.__room.player.running)) === true);
+  await tp.locator('.room-actions button').nth(2).dispatchEvent('pointerdown');
+  check('다시 누르면 걷기로 돌아옴', (await label()) === '걷기' && (await tp.evaluate(() => window.__room.player.running)) === false);
   const t0 = await pose(tp);
   const home = await tp.evaluate(() => window.__room.player.stickHome);
   check('이동 막대가 왼쪽 아래에 늘 보임', !!home && (await tp.evaluate(() => document.querySelector('.room-hud-stick').classList.contains('is-on'))));
@@ -142,9 +151,10 @@ try {
   check('막대 밖 왼쪽 화면은 둘러보기', Math.abs(afterLook.yaw - yawA) > 0.2 && Math.hypot(afterLook.x - t0.x, afterLook.z - t0.z) < 0.05);
   await setPose(tp, { x: t0.x, z: t0.z, yaw: t0.yaw, pitch: t0.pitch });
   await touch('pointerdown', 11, home.x, home.y);
-  await touch('pointermove', 11, home.x, home.y - 45);
+  await touch('pointermove', 11, home.x, home.y - 200);
+  check('이동 막대를 끝까지 밀어도 걷기', (await tp.evaluate(() => window.__room.player.running)) === false);
   const moved = await until(tp, (z) => window.__room.player.getPose().z > z + 0.3, t0.z);
-  await touch('pointerup', 11, home.x, home.y - 45);
+  await touch('pointerup', 11, home.x, home.y - 200);
   check('이동 막대를 끌어 걸음', moved);
   const y0 = (await pose(tp)).yaw;
   await touch('pointerdown', 12, 800, 400);
