@@ -81,7 +81,7 @@
 - `src/world/`: 벽·바닥·천장(`shell.js`), 창, 문, 등과 스위치. `src/furniture/`: 가구 하나에 파일 하나.
 - `src/materials/`: 재질 모음(`index.js`)과 코드로 그린 겉면 무늬(`textures.js`, `wood.js`).
 - `src/parts.js`: 방에 놓이는 것들의 목록. 새 물건은 `src/furniture/`에 `create(ctx)`를 내보내는 파일을 만들고 여기에 한 줄 더해요.
-- `src/lighting/`: `basic.js`가 햇빛·등·하늘색을 정하고, `gi.js`가 방 안에 되비치는 빛을, `exposure.js`가 카메라 같은 노출을 맡아요. `src/render/post.js`는 구석 그늘과 빛 번짐이에요. (`daylight.js`, `estimate.js`는 실제 밝기 단위 계산인데 아직 쓰지 않아요.)
+- `src/lighting/`: `basic.js`가 햇빛·등·하늘색을 정하고, `gi.js`가 방 안에 되비치는 빛을, `exposure.js`가 화면 밝기(노출)를 맡아요. 보는 방향이 아니라 서 있는 자리의 둘레를 재서, 어디를 봐도 밝기가 출렁이지 않게 해요. `src/render/post.js`는 구석 그늘과 빛 번짐이에요. (`daylight.js`, `estimate.js`는 실제 밝기 단위 계산인데 아직 쓰지 않아요.)
 - `src/player/`: 걷기 조작과 충돌 계산. `src/interact/`: 눌러 쓰기. `src/ui/`: 화면 글.
 - `notes/`: 진행 기록(`진행.md`), 처음에 정한 구조 약속(`contract.md`), 조사 노트.
 

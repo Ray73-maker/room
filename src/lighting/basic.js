@@ -77,6 +77,7 @@ export function create(ctx) {
   ctx.scene.background = background;
   const DAY = new Color(0xdfe8f2), NIGHT = new Color(0x0a0d16), DUSK = new Color(0xf0a070);
   const exposure = createExposure(ctx);
+  ctx.exposure = exposure;
 
   // 방 안에 되비치는 빛. 쓸 수 없는 기기에서는 null이고, 그때는 어림한 채움 빛을 써요.
   let gi = null;
@@ -175,7 +176,7 @@ export function create(ctx) {
     }
 
     // 노출은 빛이 다 정해진 뒤에 재요.
-    exposure.key = 0.3 + 0.1 * dayFactor; // 밤에는 조금 차분하게
+    exposure.key = 0.3 + 0.13 * dayFactor; // 밤에는 조금 차분하게
     exposure.update(dt);
   }
 

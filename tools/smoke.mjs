@@ -182,6 +182,28 @@ try {
   await tp.screenshot({ path: process.argv[2] || '/dev/null' }).catch(() => {});
   check('터치 화면에서도 오류 없음', (await tp.evaluate(() => window.__errors.length)) === 0);
   await pad.close();
+
+  // ── 화면 밝기: 밤에 어두운 창을 가까이서 바라봐도 방이 갑자기 밝아지면 안 돼요.
+  const night = await browser.newContext({ viewport: { width: 480, height: 360 } });
+  const np = await open(night, '?debug=1&t=21:00&lights=on&post=0');
+  const exposureAt = async (p) => {
+    await setPose(np, p);
+    let last = 0;
+    for (let i = 0; i < 20; i++) {
+      await sleep(1000);
+      const now = await np.evaluate(() => window.__room.renderer.toneMappingExposure);
+      if (last && Math.abs(now - last) / last < 0.01) return now;
+      last = now;
+    }
+    return last;
+  };
+  const near = { x: 1.1, z: 2.9 }; // 남쪽 창 바로 앞
+  const eRoom = await exposureAt({ ...near, yaw: 0, pitch: 0 });
+  const eWindow = await exposureAt({ ...near, yaw: Math.PI, pitch: 0 });
+  const eFloor = await exposureAt({ ...near, yaw: Math.PI, pitch: -1 });
+  const spread = Math.max(eRoom, eWindow, eFloor) / Math.min(eRoom, eWindow, eFloor);
+  check('어두운 창을 봐도 화면 밝기가 그대로임', spread < 1.15, `방 ${eRoom.toFixed(2)} · 창 ${eWindow.toFixed(2)} · 바닥 ${eFloor.toFixed(2)}`);
+  await night.close();
 } finally {
   await browser.close();
   await server.close();
