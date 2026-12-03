@@ -1,19 +1,82 @@
-// 옷장: 흰 두 짝 문. 앞면이 서쪽(방 안)을 봐요.
+// 옷장: 흰 두 짝 문. 앞면이 서쪽(방 안)을 봐요. 문을 누르면 한 짝씩 열리고 닫혀요.
+// 안에는 선반과 옷걸이 봉이 있어요. (옷은 아직 없어요.)
 import { Group } from 'three';
-import { box } from '../world/util.js';
+import { box, cylinder } from '../world/util.js';
+
+const OPEN_DEG = 95;
+const SECONDS = 0.7;
+const ease = (t) => t * t * (3 - 2 * t);
 
 export function create(ctx) {
   const w = ctx.layout.FURNITURE.wardrobe;
   const m = ctx.materials.get('furnitureWhite');
   const metal = ctx.materials.get('metalHandle');
-  const zm = (w.z0 + w.z1) / 2;
+  const t = 0.018, plinth = 0.07, doorT = 0.02;
+  const body = w.x0 + doorT; // 몸통의 앞 끝. 그 앞쪽 2 cm가 문 두께예요.
   const g = new Group();
   g.name = w.name;
-  box(g, w.x0 + 0.02, w.x1, 0.07, w.h, w.z0, w.z1, m);
-  box(g, w.x0 + 0.05, w.x1, 0, 0.07, w.z0 + 0.01, w.z1 - 0.01, m);
-  box(g, w.x0, w.x0 + 0.02, 0.08, w.h - 0.004, w.z0 + 0.003, zm - 0.0015, m);
-  box(g, w.x0, w.x0 + 0.02, 0.08, w.h - 0.004, zm + 0.0015, w.z1 - 0.003, m);
-  box(g, w.x0 - 0.02, w.x0, 0.95, 1.2, zm - 0.045, zm - 0.03, metal);
-  box(g, w.x0 - 0.02, w.x0, 0.95, 1.2, zm + 0.03, zm + 0.045, metal);
-  return { object3d: g };
+
+  // 몸통: 속이 빈 상자
+  box(g, body, w.x1, plinth, w.h, w.z0, w.z0 + t, m);
+  box(g, body, w.x1, plinth, w.h, w.z1 - t, w.z1, m);
+  box(g, body, w.x1, w.h - t, w.h, w.z0 + t, w.z1 - t, m);
+  box(g, body, w.x1, plinth, plinth + t, w.z0 + t, w.z1 - t, m);
+  box(g, w.x1 - 0.008, w.x1, plinth + t, w.h - t, w.z0 + t, w.z1 - t, m);
+  box(g, body + 0.03, w.x1, 0, plinth, w.z0 + 0.01, w.z1 - 0.01, m);
+  // 안: 위쪽 선반과 옷걸이 봉
+  box(g, body + 0.01, w.x1 - 0.008, 1.74, 1.74 + t, w.z0 + t, w.z1 - t, m);
+  cylinder(g, 0.012, 0.012, w.z1 - w.z0 - 2 * t, metal, (body + w.x1) / 2, 1.64, (w.z0 + w.z1) / 2).rotation.x = Math.PI / 2;
+
+  // 문 두 짝: 바깥쪽 모서리에 경첩이 있고 방 쪽(서쪽)으로 열려요.
+  const width = (w.z1 - w.z0) / 2 - 0.0035;
+  const doors = ['north', 'south'].map((side) => {
+    const dir = side === 'north' ? 1 : -1; // 닫힌 문이 경첩에서 뻗는 방향(z)
+    const hingeZ = side === 'north' ? w.z0 + 0.002 : w.z1 - 0.002;
+    const pivot = new Group();
+    pivot.name = `옷장 문 (${side === 'north' ? '북쪽' : '남쪽'})`;
+    pivot.position.set(body, 0, hingeZ);
+    g.add(pivot);
+    const o = { moving: true };
+    box(pivot, -doorT, 0, plinth + 0.01, w.h - 0.004, Math.min(0, dir * width), Math.max(0, dir * width), m, o);
+    const h0 = dir * (width - 0.045), h1 = dir * (width - 0.03);
+    box(pivot, -doorT - 0.02, -doorT, 0.95, 1.2, Math.min(h0, h1), Math.max(h0, h1), metal, o);
+
+    const key = `wardrobe.${side}.open`;
+    const id = `wardrobe.${side}`;
+    let tNow = ctx.state.get(key) ? 1 : 0;
+    let frame = 0;
+    const place = (atRest = true) => {
+      // y축 회전에서 (0, dir·폭)의 끝이 서쪽(-x)으로 가려면 각도의 부호가 -dir이어야 해요.
+      const angle = -dir * ((OPEN_DEG * Math.PI) / 180) * ease(tNow);
+      pivot.rotation.y = angle;
+      if (!atRest || tNow === 0) {
+        // 닫힌 문은 옷장 자리 안에 있어서 따로 막을 필요가 없어요. 움직이는 동안에도 막지 않아요.
+        ctx.collision.setDynamic(id, null);
+        return;
+      }
+      ctx.collision.setDynamic(id, {
+        type: 'segment',
+        x0: body, z0: hingeZ,
+        x1: body + dir * width * Math.sin(angle), z1: hingeZ + dir * width * Math.cos(angle),
+        thickness: doorT,
+      });
+    };
+    place();
+    ctx.interact.add(pivot, {
+      id,
+      label: () => (ctx.state.get(key) ? '옷장 닫기' : '옷장 열기'),
+      onUse: () => ctx.state.set(key, !ctx.state.get(key)),
+    });
+    return (dt) => {
+      const target = ctx.state.get(key) ? 1 : 0;
+      if (tNow === target) return;
+      tNow = tNow < target ? Math.min(target, tNow + dt / SECONDS) : Math.max(target, tNow - dt / SECONDS);
+      const done = tNow === target;
+      place(done);
+      if (done) ctx.invalidate('all');
+      else if (frame++ % 3 === 0) ctx.invalidate('shadows');
+    };
+  });
+
+  return { object3d: g, update: (dt) => doors.forEach((fn) => fn(dt)) };
 }

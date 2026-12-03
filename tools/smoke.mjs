@@ -81,6 +81,18 @@ try {
   await sleep(300);
   check('스탠드를 켜고 끔', (await state(page, 'light.desk-lamp.on')) === !lampBefore);
 
+  // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
+  await setPose(page, { x: -1.6, z: 1.8, yaw: -Math.PI / 2, pitch: -0.25 });
+  await frames(page, 3);
+  await page.keyboard.press('KeyE');
+  check('옷장 문이 열림', (await state(page, 'wardrobe.north.open')) === true);
+  await sleep(1500);
+  await frames(page, 3);
+  await page.keyboard.press('KeyE');
+  await sleep(300);
+  const wardrobe = await page.evaluate(() => [window.__room.state.get('wardrobe.north.open'), window.__room.state.get('wardrobe.south.open')]);
+  check('열린 문이나 다른 짝을 다시 누를 수 있음', wardrobe[0] === false || wardrobe[1] === true, JSON.stringify(wardrobe));
+
   // 사이 문: 닫으면 막히고, 열면 지나가요.
   await setPose(page, { x: -0.6, z: 3.0, yaw: Math.PI, pitch: -0.25 });
   await frames(page, 3);
