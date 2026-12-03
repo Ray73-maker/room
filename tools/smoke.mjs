@@ -91,7 +91,7 @@ try {
   await page.keyboard.press('KeyE');
   await sleep(300);
   const wardrobe = await page.evaluate(() => [window.__room.state.get('wardrobe.north.open'), window.__room.state.get('wardrobe.south.open')]);
-  check('열린 문이나 다른 짝을 다시 누를 수 있음', wardrobe[0] === false || wardrobe[1] === true, JSON.stringify(wardrobe));
+  check('열린 옷장의 안쪽을 누르면 닫힘', wardrobe[0] === false && !wardrobe[1], JSON.stringify(wardrobe));
 
   // 사이 문: 닫으면 막히고, 열면 지나가요.
   await setPose(page, { x: -0.6, z: 3.0, yaw: Math.PI, pitch: -0.25 });

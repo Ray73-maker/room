@@ -16,16 +16,19 @@ export function create(ctx) {
   const g = new Group();
   g.name = w.name;
 
-  // 몸통: 속이 빈 상자
-  box(g, body, w.x1, plinth, w.h, w.z0, w.z0 + t, m);
-  box(g, body, w.x1, plinth, w.h, w.z1 - t, w.z1, m);
-  box(g, body, w.x1, w.h - t, w.h, w.z0 + t, w.z1 - t, m);
-  box(g, body, w.x1, plinth, plinth + t, w.z0 + t, w.z1 - t, m);
-  box(g, w.x1 - 0.008, w.x1, plinth + t, w.h - t, w.z0 + t, w.z1 - t, m);
-  box(g, body + 0.03, w.x1, 0, plinth, w.z0 + 0.01, w.z1 - 0.01, m);
+  // 몸통: 속이 빈 상자. 문과 따로 누를 수 있게 묶음을 나눠요.
+  const shell = new Group();
+  shell.name = '옷장 몸통';
+  g.add(shell);
+  box(shell, body, w.x1, plinth, w.h, w.z0, w.z0 + t, m);
+  box(shell, body, w.x1, plinth, w.h, w.z1 - t, w.z1, m);
+  box(shell, body, w.x1, w.h - t, w.h, w.z0 + t, w.z1 - t, m);
+  box(shell, body, w.x1, plinth, plinth + t, w.z0 + t, w.z1 - t, m);
+  box(shell, w.x1 - 0.008, w.x1, plinth + t, w.h - t, w.z0 + t, w.z1 - t, m);
+  box(shell, body + 0.03, w.x1, 0, plinth, w.z0 + 0.01, w.z1 - 0.01, m);
   // 안: 위쪽 선반과 옷걸이 봉
-  box(g, body + 0.01, w.x1 - 0.008, 1.74, 1.74 + t, w.z0 + t, w.z1 - t, m);
-  cylinder(g, 0.012, 0.012, w.z1 - w.z0 - 2 * t, metal, (body + w.x1) / 2, 1.64, (w.z0 + w.z1) / 2).rotation.x = Math.PI / 2;
+  box(shell, body + 0.01, w.x1 - 0.008, 1.74, 1.74 + t, w.z0 + t, w.z1 - t, m);
+  cylinder(shell, 0.012, 0.012, w.z1 - w.z0 - 2 * t, metal, (body + w.x1) / 2, 1.64, (w.z0 + w.z1) / 2).rotation.x = Math.PI / 2;
 
   // 문 두 짝: 바깥쪽 모서리에 경첩이 있고 방 쪽(서쪽)으로 열려요.
   const width = (w.z1 - w.z0) / 2 - 0.0035;
@@ -76,6 +79,18 @@ export function create(ctx) {
       if (done) ctx.invalidate('all');
       else if (frame++ % 3 === 0) ctx.invalidate('shadows');
     };
+  });
+
+  // 몸통이나 안쪽을 누르면: 열린 문이 있으면 모두 닫고, 없으면 둘 다 열어요.
+  const keys = ['wardrobe.north.open', 'wardrobe.south.open'];
+  const anyOpen = () => keys.some((k) => ctx.state.get(k));
+  ctx.interact.add(shell, {
+    id: 'wardrobe.body',
+    label: () => (anyOpen() ? '옷장 닫기' : '옷장 열기'),
+    onUse: () => {
+      const open = !anyOpen();
+      for (const k of keys) ctx.state.set(k, open);
+    },
   });
 
   return { object3d: g, update: (dt) => doors.forEach((fn) => fn(dt)) };
