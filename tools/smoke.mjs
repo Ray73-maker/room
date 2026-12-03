@@ -236,6 +236,17 @@ try {
   await exposureAt(middle);
   const again = await around();
   check('다시 켜면 밝아짐', again.mid > 0.1 && Math.abs(again.mid - lit.mid) / lit.mid < 0.2, show(again));
+  // 옆방 등만 켜 두면 이 방은 문으로 드는 빛만 받아서 어두워야 해요(집 전체에 고르게 더하는 빛이 없어야 해요).
+  await np.evaluate(() => {
+    for (const l of window.__room.layout.LIGHTS) window.__room.state.set(`light.${l.id}.on`, l.id === 'bed-ceiling');
+    window.__room.invalidate('gi');
+  });
+  await sleep(1000);
+  await np.evaluate(() => window.__room.gi.finish());
+  await exposureAt(middle);
+  await sleep(3000);
+  const nextDoor = await around();
+  check('옆방 등만 켜면 이 방은 어두움', nextDoor.mid < 0.1 && nextDoor.mid > 0.002, show(nextDoor));
   check('밤 화면에서도 오류 없음', (await np.evaluate(() => window.__errors.length)) === 0);
   await night.close();
 } finally {

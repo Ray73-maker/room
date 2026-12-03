@@ -17,7 +17,13 @@ const SPACING = 0.47; // 측정점 사이 간격(미터)
 const CUBE = 16; // 측정점 하나가 둘러보는 그림의 한 변(화소)
 const FIRST_BOUNCES = 1; // 처음 열 때 한꺼번에 계산하는 되비침 횟수(나머지는 그 뒤에 나눠서 더해요. 여는 시간을 줄이려고 적게 잡아요)
 const CAPTURE_BOUNCES = 6; // 화면 찍기에서는 한꺼번에 끝까지 계산해서 늘 같은 화면이 나오게 해요
-const SETTLE_ROUNDS = 3; // 무언가 바뀐 뒤 되비침을 몇 번 더 돌릴지
+// 등을 켜고 끈 뒤(처음부터 다시 계산할 때) 되비침을 몇 번 돌릴지. 흰 방은 빛이 여러 번 되비쳐서,
+// 세 번이면 등 하나만 켠 어두운 방이 다 계산한 것보다 4분의 1쯤 어두워요. 다섯 번이면 거의 같아요.
+const SETTLE_ROUNDS = 5;
+const TRACK_ROUNDS = 2; // 해가 조금 움직였을 때 이어서 돌리는 횟수
+// 문처럼 방의 모양이 바뀌면 더 여러 번 돌려요. 처음부터 다시 하지 않고 이어서 계산하면 전의 빛이
+// 한 번 돌 때마다 반쯤씩만 줄어서, 닫은 문 너머의 빛이 오래 남아요.
+const SHAPE_ROUNDS = 6;
 const FRAME_BUDGET_MS = 5;
 const URGENT_BUDGET_MS = 10; // 등을 켜고 끈 직후(직접 닿는 빛과 첫 되비침)에는 조금 더 써서 빨리 따라가요
 
@@ -134,9 +140,9 @@ export function createGI(ctx) {
     }
     return i > 0 ? [...rooms.slice(i), ...rooms.slice(0, i)] : rooms;
   }
-  const bounceRounds = (list, urgentFirst) => {
+  const bounceRounds = (list, urgentFirst, rounds = SETTLE_ROUNDS) => {
     const out = [];
-    for (let i = 0; i < SETTLE_ROUNDS; i++) for (const r of list) out.push({ r, dark: false, urgent: urgentFirst && i === 0 });
+    for (let i = 0; i < rounds; i++) for (const r of list) out.push({ r, dark: false, urgent: urgentFirst && i === 0 });
     out.push({ dark: false, urgent: false }); // 방이 다 돈 뒤에 틈새 격자를 한 번
     return out;
   };
@@ -155,12 +161,13 @@ export function createGI(ctx) {
     cursor = 0;
   }
 
-  // 이어서 다시: 하던 일과 직접 닿는 빛 담기는 그대로 두고, 되비침을 SETTLE_ROUNDS번 더 돌게 해요.
-  function extend() {
+  // 이어서 다시: 하던 일과 직접 닿는 빛 담기는 그대로 두고, 되비침을 rounds번 더 돌게 해요.
+  function extend(rounds = SETTLE_ROUNDS) {
     const current = jobs.slice(0, 1);
     const darks = jobs.slice(1).filter((j) => j.dark);
     const last = [...current, ...darks].filter((j) => j.r).pop();
-    jobs = [...current, ...darks, ...bounceRounds(roomOrder(last && last.r), false)];
+    const left = jobs.filter((j) => j.r && !j.dark).length / rooms.length; // 이미 남아 있던 횟수보다 줄이지는 않아요
+    jobs = [...current, ...darks, ...bounceRounds(roomOrder(last && last.r), false, Math.max(rounds, Math.ceil(left)))];
   }
 
   // 한 번에 끝까지 계산해요(준비 화면 뒤에서, 그리고 화면 찍기에서).
@@ -221,7 +228,7 @@ export function createGI(ctx) {
      */
     refresh(reset = false, blank = false) {
       if (reset) restart(blank);
-      else extend();
+      else extend(TRACK_ROUNDS);
     },
     /** 지금 바로 처음부터 끝까지 다시 계산해요(조정과 시험용. 한꺼번에 하므로 화면이 잠깐 멈춰요). */
     rebake(bounces = CAPTURE_BOUNCES) { bakeNow(bounces); },
@@ -241,8 +248,9 @@ export function createGI(ctx) {
         return;
       }
       if (ctx.versions.gi !== lastVersion) {
+        // 문이나 옷장 문이 움직였어요(등 스위치도 이 값을 올리지만, 그때는 처음부터 다시 계산하는 중이에요).
         lastVersion = ctx.versions.gi;
-        extend();
+        extend(SHAPE_ROUNDS);
       }
       if (ctx.params.capture) {
         // 화면 찍기에서는 나눠서 하지 않고 바로 끝까지 계산해요.

@@ -14,6 +14,7 @@ const NIGHT_FILL = 0.008; // 반사광을 못 쓰는 기기에서, 불 꺼진 �
 const EXPOSURE_MAX_DAY = 5, EXPOSURE_MAX_NIGHT = 2.5;
 // 낮의 정도(0~1)가 이보다 낮을 때 등을 끄면 반사광을 바로 비워요(src/lighting/gi.js).
 const BLANK_BELOW_DAY = 0.15;
+const NIGHT_BELOW_DEG = -8; // 해 고도가 이보다 낮으면 하늘빛이 더 변하지 않는 밤이에요
 
 export function create(ctx) {
   const L = ctx.layout;
@@ -141,11 +142,13 @@ export function create(ctx) {
       lampLevel += level / lamp.full;
     }
 
-    // 어림으로 채우는 빛은 낮의 밝기와 켜진 등에 비례하게 둬요. 밤에 불을 모두 끄면 창으로 들어오는
-    // 아주 약한 밤하늘빛만 남아서, 거의 아무것도 보이지 않아요. 반사광을 계산할 때는 채움 빛을 거의 꺼요.
+    // 어림으로 채우는 빛은 집 전체에 고르게 더해져요. 그래서 반사광을 계산할 때는 등 때문에 더하지 않아요
+    // (더하면 불 꺼진 옆방까지 밝아져요). 등의 빛이 방에 퍼지는 것은 반사광 계산이 맡아요.
+    // 반사광을 못 쓰는 기기에서만 낮의 밝기와 켜진 등에 비례하게 채워요. 밤에 불을 모두 끄면 아주 약한
+    // 밤하늘빛만 남아서 거의 아무것도 보이지 않아요.
     const lit = Math.max(dayFactor, Math.min(1, lampLevel));
     hemi.intensity = gi ? 0 : NIGHT_FILL + 0.04 * lit + 0.5 * dayFactor;
-    ambient.intensity = gi ? 0.012 * lit : 0.02 * lit + 0.1 * dayFactor;
+    ambient.intensity = gi ? 0 : 0.02 * lit + 0.1 * dayFactor;
 
     // 햇빛이 들어오는 창을 찾아, 그 빛이 닿는 바닥 근처에 되비친 빛을 둬요.
     bounce.intensity = 0;
@@ -168,7 +171,8 @@ export function create(ctx) {
       }
     }
 
-    ctx.scene.environmentIntensity = gi ? 0.02 * lit + 0.08 * dayFactor + 0.03 * lampLevel : 0.03 * lit + 0.16 * dayFactor + 0.07 * lampLevel;
+    // 둘레 비침(환경 빛)도 집 전체에 고르게 더해지는 빛이라, 반사광을 계산할 때는 낮에만 조금 둬요.
+    ctx.scene.environmentIntensity = gi ? 0.1 * dayFactor : 0.03 * lit + 0.16 * dayFactor + 0.07 * lampLevel;
 
     // 하늘색: 낮, 해 질 녘, 밤
     background.copy(NIGHT).lerp(DAY, dayFactor).lerp(DUSK, 0.55 * clamp(1 - Math.abs(el - 1) / 9, 0, 1) * smoothstep(el, -8, -2));
@@ -200,7 +204,8 @@ export function create(ctx) {
         gi.refresh(true, dimming && dayFactor < BLANK_BELOW_DAY);
       } else if (giMoved > 0.5) {
         giDir.copy(dir);
-        gi.refresh(giMoved > 5);
+        // 해가 지평선 아래 깊이 있을 때는 조금 움직여도 빛이 달라지지 않으니 다시 계산하지 않아요.
+        if (giMoved > 5 || el > NIGHT_BELOW_DEG) gi.refresh(giMoved > 5);
       }
       gi.update(fading);
     }
