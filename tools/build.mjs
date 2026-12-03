@@ -5,6 +5,7 @@
 //   node tools/build.mjs --minify   코드를 줄여서 만들어요(--single이면 자동으로 켜져요)
 import { build as esbuild } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -12,6 +13,25 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DIST = join(ROOT, 'dist');
 
 const SCRIPT_TAG = '<script type="module" src="./app.js"></script>';
+
+/**
+ * three의 LightProbeGridWebGL을 묶을 때 두 군데를 고쳐요(원본 파일은 건드리지 않아요).
+ *  1. float 질감을 부드럽게 읽지 못하는 기기(아이패드 등)에서는 half float로 계산하게 해요.
+ *  2. 여러 프레임에 나눠 계산할 때 매번 그림자를 다시 그리지 않게 해요(updateShadows: false).
+ */
+const patchLightProbeGrid = {
+  name: 'patch-light-probe-grid',
+  setup(b) {
+    b.onLoad({ filter: /LightProbeGridWebGL\.js$/ }, (args) => {
+      let code = readFileSync(args.path, 'utf8');
+      const before = code;
+      code = code.replaceAll('type: FloatType,', 'type: ( globalThis.__ROOM_GI_HALF ? HalfFloatType : FloatType ),');
+      code = code.replace('renderer.shadowMap.needsUpdate = true;', 'if ( options.updateShadows !== false ) renderer.shadowMap.needsUpdate = true;');
+      if (code === before || !code.includes('options.updateShadows')) throw new Error('LightProbeGridWebGL.js의 모양이 바뀌어서 고칠 자리를 찾지 못했어요.');
+      return { contents: code, loader: 'js' };
+    });
+  },
+};
 
 /** esbuild에 넘기는 공통 설정이에요. serve.mjs도 같은 설정을 써요. */
 export function buildOptions({ minify = false, sourcemap = true } = {}) {
@@ -25,6 +45,7 @@ export function buildOptions({ minify = false, sourcemap = true } = {}) {
     minify,
     sourcemap: sourcemap ? 'linked' : false,
     legalComments: 'none',
+    plugins: [patchLightProbeGrid],
     logLevel: 'silent',
     define: { __BUILD_TIME__: JSON.stringify(new Date().toISOString()) },
   };

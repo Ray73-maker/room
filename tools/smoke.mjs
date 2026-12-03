@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // 실제 입력(키보드, 터치)으로 걷기와 눌러 쓰기가 되는지 확인해요. 하나라도 틀리면 0이 아닌 값으로 끝나요.
+// GPU 없이 그리는 환경에서는 화면이 느려서 시간에 민감한 확인이 흔들려요. 그래서 조작 시험은 후처리를 끄고(post=0) 돌리고,
+// 후처리를 켠 화면은 주소의 # 값을 시험할 때 함께 확인해요.
 import { createRequire } from 'node:module';
 import { build } from './build.mjs';
 import { startServer } from './serve.mjs';
@@ -26,12 +28,14 @@ async function open(context, query) {
 const pose = (page) => page.evaluate(() => ({ ...window.__room.player.getPose(), y: window.__room.camera.position.y }));
 const setPose = (page, p) => page.evaluate((q) => window.__room.player.setPose(q), p);
 const state = (page, key) => page.evaluate((k) => window.__room.state.get(k), key);
+// 화면이 n장 더 그려질 때까지 기다려요(느린 환경에서 카메라 위치가 반영되게).
+const frames = (page, n = 3) => page.evaluate((k) => new Promise((done) => { const step = () => (--k <= 0 ? done() : requestAnimationFrame(step)); requestAnimationFrame(step); }), n);
 const until = (page, fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 
 try {
   // ── 키보드
   const desk = await browser.newContext({ viewport: { width: 640, height: 480 } });
-  const page = await open(desk, '?debug=1&t=12:20');
+  const page = await open(desk, '?debug=1&t=12:20&post=0');
   check('오류 없이 열림', (await page.evaluate(() => window.__errors.length)) === 0);
   await page.click('#view', { position: { x: 320, y: 60 } }); // 화면에 초점을 줘요
 
@@ -53,7 +57,7 @@ try {
   check('다시 내려옴', await until(page, () => window.__room.camera.position.y < 1.61));
 
   await setPose(page, { x: 1.0, z: 0.8, yaw: 0, pitch: -0.2 });
-  await sleep(300);
+  await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('현관문은 잠겨 있다고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('문이 잠겨 있어요'))));
   check('현관문은 닫힌 채', (await state(page, 'door.exit.open')) === false);
@@ -79,7 +83,7 @@ try {
 
   // 사이 문: 닫으면 막히고, 열면 지나가요.
   await setPose(page, { x: -0.6, z: 3.0, yaw: Math.PI, pitch: -0.25 });
-  await sleep(300);
+  await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('사이 문을 닫음', await until(page, () => window.__room.state.get('door.between.t') === 0));
   await setPose(page, { x: -0.7, z: 3.3, yaw: -Math.PI / 2, pitch: -0.2 });
@@ -101,12 +105,14 @@ try {
   const hp = await open(hashCtx, '?debug=1#t-2100--lights-off');
   const sunEl = await hp.evaluate(() => window.__room.sun.elevation);
   check('# 값으로 시각을 밤으로 바꿈', sunEl < -10, `해 고도 ${sunEl.toFixed(1)}°`);
+  await frames(hp, 4);
+  check('후처리와 반사광을 켠 채로 오류 없이 그려짐', (await hp.evaluate(() => window.__errors.length === 0 && !!window.__room.post && !!window.__room.gi)));
   check('# 값으로 불을 끔', (await state(hp, 'light.desk-ceiling.on')) === false);
   await hashCtx.close();
 
   // ── 터치 (아이패드 크기)
   const pad = await browser.newContext({ viewport: { width: 1024, height: 768 }, hasTouch: true, isMobile: true });
-  const tp = await open(pad, '?debug=1&t=12:20');
+  const tp = await open(pad, '?debug=1&t=12:20&post=0');
   const touch = (type, id, x, y) => tp.evaluate(([t, i, cx, cy]) => {
     document.getElementById('view').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true }));
   }, [type, id, x, y]);
@@ -135,15 +141,18 @@ try {
   const y1 = (await pose(tp)).yaw;
   check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.3, `${(y1 - y0).toFixed(2)} rad`);
   await setPose(tp, { x: 1.66, z: 0.9, yaw: 0, pitch: -0.3 });
-  await sleep(400);
+  await frames(tp, 3);
   const pt = await tp.evaluate(() => {
     const r = window.__room, v = r.camera.position.clone().set(1.66, 1.2, 0.004).project(r.camera);
     const rect = r.canvas.getBoundingClientRect();
     return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height };
   });
   const sw0 = await state(tp, 'light.desk-ceiling.on');
-  await touch('pointerdown', 13, pt.x, pt.y);
-  await touch('pointerup', 13, pt.x, pt.y);
+  // 톡 누르기는 누름과 뗌을 한 번에 보내요(화면이 느리게 그려지는 환경에서도 짧은 누름으로 읽히게).
+  await tp.evaluate(([cx, cy]) => {
+    const view = document.getElementById('view');
+    for (const t of ['pointerdown', 'pointerup']) view.dispatchEvent(new PointerEvent(t, { pointerId: 13, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true }));
+  }, [pt.x, pt.y]);
   await sleep(300);
   check('스위치를 톡 눌러 등을 켜고 끔', (await state(tp, 'light.desk-ceiling.on')) === !sw0);
   await tp.locator('.room-actions button').nth(1).dispatchEvent('pointerdown');

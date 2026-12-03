@@ -71,7 +71,7 @@
 - 화면 찍기: `npm run capture -- --out <폴더> --spots entry,bed --times noon,night --size 683x512`. 자리와 시각을 안 주면 전부 찍어요. 찍은 것은 저장소 밖에 둬요.
 - 올리기: `npm run deploy -- "올리는 이유"` (빌드해서 `gh-pages`에 올려요)
 - 보면서 고치기: `npm run dev`
-- 주소 값: `?t=16:45`, `?t=2026-12-02T16:45`, `?cam=desk`, `?lights=on|off`, `?door=open|closed`, `?debug=1`(진단 화면), `?hud=0`, `?q=low|mid|high`. `#t-1645--lights-on`처럼 # 뒤에 써도 돼요.
+- 주소 값: `?t=16:45`, `?t=2026-12-02T16:45`, `?cam=desk`, `?lights=on|off`, `?door=open|closed`, `?debug=1`(진단 화면), `?hud=0`, `?q=low|mid|high`, `?gi=0`(반사광 끔), `?post=0`(후처리 끔). `#t-1645--lights-on`처럼 # 뒤에 써도 돼요.
 
 ## 구조
 
@@ -79,7 +79,7 @@
 - `src/main.js`: 시작하는 곳. `src/app/`의 ctx 꾸러미(장면, 카메라, 상태, 시각, 재질, 조작)를 만들어 모든 모듈에 넘겨요.
 - `src/world/`: 벽·바닥·천장(`shell.js`), 창, 문, 등과 스위치. `src/furniture/`: 가구 하나에 파일 하나.
 - `src/parts.js`: 방에 놓이는 것들의 목록. 새 물건은 `src/furniture/`에 `create(ctx)`를 내보내는 파일을 만들고 여기에 한 줄 더해요.
-- `src/lighting/basic.js`: 1단계의 어림 조명. 2단계에서 `daylight.js`, `estimate.js`의 실제 밝기 계산과 반사광으로 바꿔요.
+- `src/lighting/`: `basic.js`가 햇빛·등·하늘색을 정하고, `gi.js`가 방 안에 되비치는 빛을, `exposure.js`가 카메라 같은 노출을 맡아요. `src/render/post.js`는 구석 그늘과 빛 번짐이에요. (`daylight.js`, `estimate.js`는 실제 밝기 단위 계산인데 아직 쓰지 않아요.)
 - `src/player/`: 걷기 조작과 충돌 계산. `src/interact/`: 눌러 쓰기. `src/ui/`: 화면 글.
 - `notes/`: 진행 기록(`진행.md`), 처음에 정한 구조 약속(`contract.md`), 조사 노트.
 

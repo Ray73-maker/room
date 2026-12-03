@@ -125,6 +125,10 @@ export function parseParams(search = '', now = new Date()) {
     dpr,
     lights: oneOf(q.get('lights'), ['on', 'off']),
     door: oneOf(q.get('door'), ['open', 'closed']),
+    // gi=0이면 반사광 계산을 끄고 어림한 채움 빛을 써요(문제가 있을 때 견줘 보는 용도).
+    gi: q.get('gi') !== '0',
+    // post=0이면 구석 그늘과 빛 번짐 같은 후처리를 꺼요.
+    post: q.get('post') !== '0',
     warnings,
   };
 }

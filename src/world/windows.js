@@ -24,7 +24,8 @@ export function create(ctx) {
     b(w.a0, w.a0 + FRAME, w.sill, w.head, 0.06, 0.17, frameMat);
     b(w.a1 - FRAME, w.a1, w.sill, w.head, 0.06, 0.17, frameMat);
     b(mid - 0.035, mid + 0.035, w.sill + FRAME, w.head - FRAME, 0.07, 0.15, frameMat);
-    b(w.a0 + FRAME, w.a1 - FRAME, w.sill + FRAME, w.head - FRAME, 0.105, 0.11, ctx.materials.get('glass'), { cast: false, recv: false });
+    // 유리는 구석 그늘 계산에서 빼요(안 그러면 유리 전체가 그늘진 벽처럼 어두워져요).
+    b(w.a0 + FRAME, w.a1 - FRAME, w.sill + FRAME, w.head - FRAME, 0.105, 0.11, ctx.materials.get('glass'), { cast: false, recv: false }).userData.noAO = true;
     b(w.a0 - 0.03, w.a1 + 0.03, w.sill - 0.03, w.sill, -0.05, 0.06, frameMat);
 
     // 블라인드: 올린 만큼은 비우고, 걷어 올린 날개는 아래 막대 위에 겹쳐 둬요.

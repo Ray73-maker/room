@@ -3,6 +3,8 @@
 import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, Group, HemisphereLight, MathUtils, PMREMGenerator, PointLight, SpotLight, Vector3 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sunPosition, sunDirection } from '../sun.js';
+import { createGI } from './gi.js';
+import { createExposure } from './exposure.js';
 
 const { clamp, smoothstep, lerp } = MathUtils;
 const SHADOW_STEP_DEG = 0.15; // 해가 이만큼 움직이면 그림자를 다시 그려요
@@ -70,7 +72,18 @@ export function create(ctx) {
 
   const background = new Color(0xbcd3ea);
   ctx.scene.background = background;
-  const DAY = new Color(0xbcd3ea), NIGHT = new Color(0x0a0d16), DUSK = new Color(0xf0a070);
+  const DAY = new Color(0xdfe8f2), NIGHT = new Color(0x0a0d16), DUSK = new Color(0xf0a070);
+  const exposure = createExposure(ctx);
+
+  // 방 안에 되비치는 빛. 쓸 수 없는 기기에서는 null이고, 그때는 어림한 채움 빛을 써요.
+  let gi = null;
+  try {
+    gi = ctx.params.gi === false ? null : createGI(ctx);
+  } catch (e) {
+    console.warn('반사광을 켜지 못했어요:', e);
+  }
+  ctx.gi = gi;
+  const giDir = new Vector3(0, -1, 0);
 
   const dir = new Vector3();
   const lastShadowDir = new Vector3(0, -1, 0);
@@ -91,12 +104,13 @@ export function create(ctx) {
     const y = Math.max(dir.y, 0.03);
     sun.position.copy(center).add(hit.set(dir.x, y, dir.z).normalize().multiplyScalar(30));
 
-    hemi.intensity = 0.04 + 0.5 * dayFactor;
-    ambient.intensity = 0.02 + 0.1 * dayFactor;
+    // 반사광을 계산할 때는 어림한 채움 빛을 거의 꺼요.
+    hemi.intensity = gi ? 0 : 0.04 + 0.5 * dayFactor;
+    ambient.intensity = gi ? 0.012 : 0.02 + 0.1 * dayFactor;
 
     // 햇빛이 들어오는 창을 찾아, 그 빛이 닿는 바닥 근처에 되비친 빛을 둬요.
     bounce.intensity = 0;
-    if (sunPower > 0.2 && dir.y > 0.03) {
+    if (!gi && sunPower > 0.2 && dir.y > 0.03) {
       let best = null, bestDot = 0.15;
       for (const w of L.WINDOWS) {
         const d = w.facing[0] * dir.x + w.facing[2] * dir.z;
@@ -124,15 +138,10 @@ export function create(ctx) {
       lamp.light.intensity = lerp(lamp.light.intensity, on ? lamp.full : 0, dt > 0 ? k : 1);
     }
 
-    ctx.scene.environmentIntensity = 0.03 + 0.16 * dayFactor + 0.07 * lampsOn;
+    ctx.scene.environmentIntensity = gi ? 0.02 + 0.08 * dayFactor + 0.03 * lampsOn : 0.03 + 0.16 * dayFactor + 0.07 * lampsOn;
 
     // 하늘색: 낮, 해 질 녘, 밤
     background.copy(NIGHT).lerp(DAY, dayFactor).lerp(DUSK, 0.55 * clamp(1 - Math.abs(el - 1) / 9, 0, 1) * smoothstep(el, -8, -2));
-
-    // 불을 다 끈 밤에는 눈이 어둠에 익듯 조금 밝게 보여요.
-    const wanted = 1 + 1.3 * (1 - dayFactor) * (lampsOn ? 0 : 1);
-    const r = ctx.renderer;
-    r.toneMappingExposure = lerp(r.toneMappingExposure, wanted, dt > 0 ? 1 - Math.exp(-dt * 1.5) : 1);
 
     // 다른 모듈이 읽는 해의 상태
     const s = ctx.sun;
@@ -150,6 +159,20 @@ export function create(ctx) {
       lastShadowVersion = ctx.versions.shadows;
       ctx.view.requestShadowUpdate();
     }
+
+    // 반사광: 해가 눈에 띄게 움직였거나 등이 켜지고 꺼지는 중이면 다시 계산해요.
+    if (gi) {
+      const giMoved = Math.acos(clamp(giDir.dot(dir), -1, 1)) * MathUtils.RAD2DEG;
+      const fading = lamps.some((l) => Math.abs(l.light.intensity - (ctx.state.get(`light.${l.def.id}.on`) ? l.full : 0)) > 0.05);
+      if (giMoved > 0.5 || fading) {
+        giDir.copy(dir);
+        gi.refresh();
+      }
+      gi.update();
+    }
+
+    // 노출은 빛이 다 정해진 뒤에 재요.
+    exposure.update(dt);
   }
 
   update(0);
