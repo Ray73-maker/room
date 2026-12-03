@@ -290,6 +290,7 @@ export const CAPTURE_SPOTS = [
   { id: 'door', name: '책상 방에서 사이 문 너머', pos: [2.3, 1.6, 2.5], look: [-1.6, 1.1, 3.35], fov: 62 },
   { id: 'bed', name: '침대 쪽', pos: [-1.8, 1.6, 4.4], look: [-2.1, 0.7, 0.6], fov: 68 },
   { id: 'exit', name: '현관문', pos: [1.35, 1.6, 2.7], look: [0.95, 1.1, 0], fov: 62 },
+  { id: 'mirror', name: '거울 앞', pos: [-1.05, 1.6, 3.45], look: [-2.94, 1.15, 3.31], fov: 62 },
   { id: 'shelves', name: '옷장과 책장', pos: [-2.55, 1.6, 3.3], look: [-0.4, 1.0, 1.35], fov: 68 },
 ];
 

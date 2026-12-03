@@ -23,9 +23,11 @@ export function create(ctx) {
     let steelFrame = frameMat;
     if (entrance) {
       leafMat = ctx.materials.clone('doorLeaf');
-      leafMat.color.set(0xd9d6cd);
+      leafMat.color.set(0xdcd8ce);
+      leafMat.roughness = 0.42;
       steelFrame = ctx.materials.clone('doorFrame');
-      steelFrame.color.set(0x9a9da0);
+      steelFrame.color.set(0x8f9295);
+      steelFrame.roughness = 0.45;
     }
     const f = (u0, u1, v0, v1, n0, n1, material, o) => box(group, ...m(u0, u1, v0, v1, n0, n1), material, { name: `${d.name} 틀`, ...o });
     f(d.a0, d.a0 + j, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
@@ -72,6 +74,11 @@ export function create(ctx) {
       part(0.28, 0.6, d.head - j - 0.047, d.head - j - 0.032, 0.03, 0.045, metal);
       part(width / 2 - 0.012, width / 2 + 0.012, spec.peepholeHeight - 0.012, spec.peepholeHeight + 0.012, 0, 0.008, dark); // 내다보는 구멍
       part(width - 0.14, width - 0.05, spec.latchHeight - 0.02, spec.latchHeight + 0.02, 0, 0.03, metal); // 걸쇠
+      part(width - 0.122, width - 0.088, spec.lockHeight - 0.065, spec.lockHeight - 0.031, 0.042, 0.058, metal); // 도어락의 잠금 손잡이
+      part(width - 0.146, width - 0.064, spec.lockHeight + 0.028, spec.lockHeight + 0.031, 0.042, 0.0435, metal); // 건전지 덮개 줄
+      part(width - 0.118, width - 0.092, spec.lockHeight + 0.062, spec.lockHeight + 0.074, 0.042, 0.046, metal); // 열림 단추
+      part(width - 0.105, width - 0.04, hh - 0.04, hh + 0.036, 0, 0.006, metal); // 손잡이 받침
+      part(0.01, width - 0.01, 0.02, 0.035, 0, 0.004, dark); // 문 아래 고무 띠
     }
 
     // 여닫기

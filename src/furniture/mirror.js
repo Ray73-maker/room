@@ -1,0 +1,53 @@
+// 전신 거울: 침대 방 서쪽 벽에 걸려 있고, 방이 실제로 비쳐요.
+// 거울은 방을 한 번 더 그리는 것이라, 보일 수 있을 때만 다시 그려요.
+import { Color, Group, PlaneGeometry } from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { box } from '../world/util.js';
+
+export function create(ctx) {
+  const L = ctx.layout;
+  const m = L.MIRROR;
+  if (!m) return null;
+  const wall = L.WALLS.find((w) => w.id === m.wall);
+  const room = L.ROOMS[m.room];
+  const g = new Group();
+  g.name = m.name;
+
+  // 벽의 방 안쪽 면에서 거울이 튀어나온 자리 (벽이 남북으로 뻗은 경우만 다뤄요)
+  const fx = m.facing[0];
+  const face = fx > 0 ? wall.x1 : wall.x0;
+  const x0 = Math.min(face, face + fx * m.depth), x1 = Math.max(face, face + fx * m.depth);
+  box(g, x0, x1, m.bottom, m.top, m.a0, m.a1, ctx.materials.get('furnitureWhite'), { r: 0.004, name: '거울 틀' });
+
+  const tier = ctx.quality.tier;
+  const scale = tier === 'high' ? 1 : tier === 'mid' ? 0.75 : 0.5;
+  const w = m.a1 - m.a0 - 2 * m.frame, h = m.top - m.bottom - 2 * m.frame;
+  const glass = new Reflector(new PlaneGeometry(w, h), {
+    textureWidth: Math.round(448 * scale),
+    textureHeight: Math.round((448 * scale * h) / w),
+    color: new Color().setRGB(0.5, 0.5, 0.5), // 비친 모습의 색을 바꾸지 않는 값(밝기 그대로)
+    clipBias: 0.002,
+    multisample: 0, // 아이패드에서 안전하게
+  });
+  glass.name = '거울 유리';
+  glass.rotation.y = (fx * Math.PI) / 2;
+  glass.position.set(face + fx * (m.depth + 0.001), (m.bottom + m.top) / 2, (m.a0 + m.a1) / 2);
+  glass.userData.noAO = true; // 구석 그늘 계산에서 빼요
+  glass.userData.skipGI = true; // 반사광을 계산하는 동안에는 숨겨요
+  g.add(glass);
+
+  // 거울이 있는 방에 있거나, 옆방에서 열린 문 너머로 볼 수 있을 때만 다시 그려요.
+  const others = L.DOORS.filter((d) => !L.WALLS.find((x) => x.id === d.wall).exterior);
+  const canSee = () => {
+    const p = ctx.camera.position;
+    if (p.x >= room.x0 - 0.2 && p.x <= room.x1 + 0.2 && p.z >= room.z0 - 0.2 && p.z <= room.z1 + 0.2) return true;
+    return others.some((d) => (ctx.state.get(`door.${d.id}.t`) ?? 1) > 0.02);
+  };
+  const draw = glass.onBeforeRender;
+  glass.onBeforeRender = function (renderer, scene, camera) {
+    if (ctx.metering || scene.overrideMaterial || camera !== ctx.camera || !canSee()) return;
+    draw.call(this, renderer, scene, camera);
+  };
+
+  return { object3d: g };
+}

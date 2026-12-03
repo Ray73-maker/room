@@ -10,8 +10,18 @@ export function box(parent, x0, x1, y0, y1, z0, z1, material, o = {}) {
   const w = x1 - x0, h = y1 - y0, d = z1 - z0;
   const r = o.r ? Math.min(o.r, w / 2.01, h / 2.01, d / 2.01) : 0;
   const geometry = r > 0 ? new RoundedBoxGeometry(w, h, d, 3, r) : new BoxGeometry(w, h, d);
+  // 무늬 좌표를 실제 좌표(미터)로 매겨요. 그래야 큰 벽과 작은 조각에서 무늬 굵기가 같아요.
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  const pos = geometry.attributes.position, nor = geometry.attributes.normal, uv = geometry.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    const X = cx + pos.getX(i), Y = cy + pos.getY(i), Z = cz + pos.getZ(i);
+    if (ax >= ay && ax >= az) uv.setXY(i, Z, Y);
+    else if (ay >= az) uv.setXY(i, X, Z);
+    else uv.setXY(i, X, Y);
+  }
   const mesh = new Mesh(geometry, material);
-  mesh.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  mesh.position.set(cx, cy, cz);
   mesh.castShadow = o.cast !== false;
   mesh.receiveShadow = o.recv !== false;
   if (o.name) mesh.name = o.name;

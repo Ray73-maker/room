@@ -41,16 +41,19 @@ export function create(ctx) {
   const lamps = [];
   for (const def of L.LIGHTS) {
     if (def.kind === 'ceiling') {
-      const light = new PointLight(new Color(1, 0.96, 0.91), 0, 0, 2);
-      light.position.set(def.x, H - 0.13, def.z);
+      // 천장 등은 아래로만 비춰요. 천장은 바닥과 벽에서 되비친 빛으로 밝아져요.
+      const light = new SpotLight(new Color(1, 0.96, 0.91), 0, 0, 1.36, 0.85, 2);
+      light.position.set(def.x, H - 0.06, def.z);
+      light.target.position.set(def.x, 0, def.z);
       light.castShadow = true;
-      light.shadow.mapSize.set(512, 512);
+      light.shadow.mapSize.set(ctx.quality.lampShadowSize, ctx.quality.lampShadowSize);
       light.shadow.camera.near = 0.05;
       light.shadow.camera.far = 9;
-      light.shadow.bias = -0.003;
+      light.shadow.bias = -0.0006;
+      light.shadow.radius = 4;
       light.name = def.name;
-      group.add(light);
-      lamps.push({ def, light, full: 7 });
+      group.add(light, light.target);
+      lamps.push({ def, light, full: 11 });
     } else {
       const deskH = L.FURNITURE.desk.h;
       const light = new SpotLight(new Color(1, 0.83, 0.62), 0, 0, 1.0, 0.7, 2);
@@ -58,7 +61,7 @@ export function create(ctx) {
       light.target.position.set(def.x - 0.36, deskH, def.z);
       light.name = def.name;
       group.add(light, light.target);
-      lamps.push({ def, light, full: 9 });
+      lamps.push({ def, light, full: 1.3 }); // 책상 위가 천장 등 아래보다 서너 배 밝은 정도
     }
   }
 
@@ -172,6 +175,7 @@ export function create(ctx) {
     }
 
     // 노출은 빛이 다 정해진 뒤에 재요.
+    exposure.key = 0.3 + 0.1 * dayFactor; // 밤에는 조금 차분하게
     exposure.update(dt);
   }
 

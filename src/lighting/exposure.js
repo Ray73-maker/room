@@ -29,7 +29,7 @@ export function createExposure(ctx) {
     let sum = 0;
     for (let i = a; i < b; i++) sum += Math.log(Math.max(lum[i], 1e-5));
     const key = Math.exp(sum / (b - a));
-    wanted = Math.min(MAX, Math.max(MIN, KEY / key));
+    wanted = Math.min(MAX, Math.max(MIN, api.key / key));
   }
 
   function draw() {
@@ -41,7 +41,8 @@ export function createExposure(ctx) {
     ctx.metering = false;
   }
 
-  return {
+  const api = {
+    key: KEY,
     get wanted() { return wanted; },
     update(dt) {
       if (first || ctx.params.capture) {
@@ -68,4 +69,5 @@ export function createExposure(ctx) {
       renderer.toneMappingExposure += (wanted - renderer.toneMappingExposure) * (1 - Math.exp(-dt * speed));
     },
   };
+  return api;
 }

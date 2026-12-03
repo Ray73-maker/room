@@ -7,6 +7,7 @@ import { PARTS } from './parts.js';
 import * as shell from './world/shell.js';
 import * as lighting from './lighting/basic.js';
 import { createPost } from './render/post.js';
+import { decorate } from './materials/textures.js';
 
 const errors = (window.__errors = []);
 window.addEventListener('error', (e) => errors.push(String(e.message || e.error)));
@@ -18,6 +19,7 @@ function start() {
   const params = parseParams(mergeSearch(location.search, location.hash));
   const canvas = document.getElementById('view');
   const ctx = createContext({ canvas, params });
+  decorate(ctx.materials);
   ctx.post = createPost(ctx);
   if (params.debug || params.capture) window.__room = ctx;
   for (const w of params.warnings) ctx.hud.toast(w, 4000);

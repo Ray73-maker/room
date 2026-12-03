@@ -33,7 +33,7 @@ export function createPost(ctx) {
   };
 
   // 빛 번짐: 화면에서 하얗게 날아가는 곳(창, 햇빛 자국, 켜진 등)만 번져요.
-  const bloom = new UnrealBloomPass(new Vector2(4, 4), 0.2, 0.6, 1);
+  const bloom = new UnrealBloomPass(new Vector2(4, 4), 0.15, 0.6, 1);
   composer.addPass(bloom);
 
   composer.addPass(new OutputPass());

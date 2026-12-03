@@ -9,5 +9,6 @@ import * as wardrobe from './furniture/wardrobe.js';
 import * as bookshelf from './furniture/bookshelf.js';
 import * as bed from './furniture/bed.js';
 import * as deskLamp from './furniture/deskLamp.js';
+import * as mirror from './furniture/mirror.js';
 
-export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp];
+export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp, mirror];
