@@ -5,6 +5,8 @@ import { DataUtils, FloatType, HalfFloatType, PerspectiveCamera, Vector3, WebGLR
 
 const N = 24; // 한 방향을 재는 그림의 한 변(픽셀)
 const KEY = 0.4; // 중간 밝기를 화면에서 이만큼으로 맞춰요. 흰 방이라 조금 밝게 잡아요.
+// 어두운 곳에서 올릴 수 있는 한계(max)는 낮과 밤이 달라요(src/lighting/basic.js가 정해요).
+// 밤에 끝없이 올리면 불을 다 끈 방까지 훤히 보여서, 어두운 방은 어둡게 남겨 둬요.
 const MIN = 0.04, MAX = 5;
 const HIGHLIGHT = 1.6; // 둘레에서 가장 밝은 쪽(위 3%)이 화면에서 이 값을 넘지 않게 해요
 const TICK = 0.1; // 이 간격(초)으로 한 방향씩 돌아가며 재요. 여섯 방향을 다 도는 데 0.6초쯤 걸려요.
@@ -68,7 +70,7 @@ export function createExposure(ctx) {
     const key = Math.exp(sum / (b - a));
     // 등 하나만 켠 어두운 방에서도 빛을 받는 곳이 하얗게 날아가지 않게 위쪽을 한 번 더 막아요.
     const bright = Math.max(sorted[Math.floor(n * 0.97)], 1e-5);
-    wanted = Math.min(MAX, HIGHLIGHT / bright, Math.max(MIN, api.key / key));
+    wanted = Math.min(api.max, HIGHLIGHT / bright, Math.max(MIN, api.key / key));
   }
 
   function measureAllNow() {
@@ -82,6 +84,7 @@ export function createExposure(ctx) {
 
   const api = {
     key: KEY,
+    max: MAX,
     get wanted() { return wanted; },
     /** 여섯 방향에서 잰 밝기(진단과 조정용). 방향마다 size×size개씩, 동·서·위·아래·남·북 순서예요. */
     get samples() { return lum; },

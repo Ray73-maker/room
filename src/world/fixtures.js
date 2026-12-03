@@ -13,7 +13,7 @@ export function create(ctx) {
     const s = def.size / 2;
     const material = ctx.materials.clone('ledDiffuser');
     box(group, def.x - s, def.x + s, H - 0.05, H - 0.001, def.z - s, def.z + s, material, { cast: false, r: 0.01, name: def.name });
-    const apply = (on) => { material.emissiveIntensity = on ? 1.6 : 0.02; };
+    const apply = (on) => { material.emissiveIntensity = on ? 1.6 : 0; };
     apply(ctx.state.get(`light.${def.id}.on`));
     ctx.state.on(`light.${def.id}.on`, apply);
   }
@@ -27,8 +27,11 @@ export function create(ctx) {
     group.add(node);
     box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true });
     const rocker = box(node, -0.02, 0.02, -0.03, 0.03, 0.006, 0.014, ctx.materials.get('plasticWhite'), { cast: false, moving: true });
+    // 위치 표시등: 실제 스위치처럼, 등이 꺼져 있을 때만 작은 불빛이 켜져요(불 꺼진 밤에 스위치를 찾는 표시).
+    const led = ctx.materials.clone('switchLed');
+    box(node, -0.004, 0.004, -0.05, -0.04, 0.008, 0.0095, led, { cast: false, moving: true });
     const key = `light.${sw.light}.on`;
-    const apply = (on) => { rocker.rotation.x = on ? -0.14 : 0.14; };
+    const apply = (on) => { rocker.rotation.x = on ? -0.14 : 0.14; led.emissiveIntensity = on ? 0 : 0.7; };
     apply(ctx.state.get(key));
     ctx.state.on(key, apply);
     ctx.interact.add(node, {

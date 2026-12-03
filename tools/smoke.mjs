@@ -203,6 +203,40 @@ try {
   const eFloor = await exposureAt({ ...near, yaw: Math.PI, pitch: -1 });
   const spread = Math.max(eRoom, eWindow, eFloor) / Math.min(eRoom, eWindow, eFloor);
   check('어두운 창을 봐도 화면 밝기가 그대로임', spread < 1.15, `방 ${eRoom.toFixed(2)} · 창 ${eWindow.toFixed(2)} · 바닥 ${eFloor.toFixed(2)}`);
+
+  // ── 밤에 불을 다 끄면 방이 캄캄해야 해요(창으로 드는 아주 약한 밤하늘빛만 남아요). 다시 켜면 밝아져야 해요.
+  // 둘레에서 잰 밝기에 노출을 곱한 값(화면에 나오는 밝기)으로 봐요. 0.02면 화면에서 거의 검정이에요.
+  const around = () => np.evaluate(() => {
+    const c = window.__room;
+    const s = Float32Array.from(c.exposure.samples).sort();
+    const e = c.renderer.toneMappingExposure;
+    return { mid: s[s.length >> 1] * e, high: s[Math.floor(s.length * 0.8)] * e, exposure: e, pending: c.gi.pending };
+  });
+  const lamps = (on) => np.evaluate((v) => {
+    for (const l of window.__room.layout.LIGHTS) window.__room.state.set(`light.${l.id}.on`, v);
+    window.__room.invalidate('gi');
+  }, on);
+  const show = (a) => `가운데 ${a.mid.toFixed(4)} · 밝은 쪽 ${a.high.toFixed(4)} · 노출 ${a.exposure.toFixed(2)} · 남은 계산 ${a.pending}`;
+  const middle = { x: 1.6, z: 1.9, yaw: 0, pitch: 0 }; // 책상 방 가운데
+  await np.evaluate(() => window.__room.gi.finish());
+  await exposureAt(middle);
+  const lit = await around();
+  check('밤에 등을 켠 방은 밝음', lit.mid > 0.1, show(lit));
+  await lamps(false);
+  await sleep(3000); // 등이 꺼지고 둘레를 한 바퀴 다시 잴 시간
+  const justOff = await around();
+  check('불을 끄면 바로 어두워짐', justOff.high < 0.02, show(justOff));
+  await np.evaluate(() => window.__room.gi.finish());
+  await exposureAt(middle);
+  const dark = await around();
+  check('불을 다 끈 밤의 방은 캄캄함', dark.high < 0.02 && dark.exposure < 2.6, show(dark));
+  await lamps(true);
+  await sleep(1000);
+  await np.evaluate(() => window.__room.gi.finish());
+  await exposureAt(middle);
+  const again = await around();
+  check('다시 켜면 밝아짐', again.mid > 0.1 && Math.abs(again.mid - lit.mid) / lit.mid < 0.2, show(again));
+  check('밤 화면에서도 오류 없음', (await np.evaluate(() => window.__errors.length)) === 0);
   await night.close();
 } finally {
   await browser.close();

@@ -27,6 +27,11 @@ const patchLightProbeGrid = {
       const before = code;
       code = code.replaceAll('type: FloatType,', 'type: ( globalThis.__ROOM_GI_HALF ? HalfFloatType : FloatType ),');
       code = code.replace('renderer.shadowMap.needsUpdate = true;', 'if ( options.updateShadows !== false ) renderer.shadowMap.needsUpdate = true;');
+      // 측정점이 둘러본 그림에 숫자가 아닌 값(NaN, 무한대)이 한 화소라도 있으면 그 측정점 전체가 망가져요. 그런 화소는 빼요.
+      const sample = 'vec3 cw = textureCube( envMap, coord ).rgb * weight;';
+      const safe = 'vec3 cs = textureCube( envMap, coord ).rgb; if ( ! ( dot( cs, cs ) < 1e12 ) ) cs = vec3( 0.0 ); vec3 cw = cs * weight;';
+      if (!code.includes(sample)) throw new Error('LightProbeGridWebGL.js의 모양이 바뀌어서 고칠 자리를 찾지 못했어요(측정점 그림 읽기).');
+      code = code.replace(sample, safe);
       if (code === before || !code.includes('options.updateShadows')) throw new Error('LightProbeGridWebGL.js의 모양이 바뀌어서 고칠 자리를 찾지 못했어요.');
       return { contents: code, loader: 'js' };
     });

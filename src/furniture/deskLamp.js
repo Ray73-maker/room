@@ -20,7 +20,7 @@ export function create(ctx) {
   const bulb = cylinder(g, 0.06, 0.06, 0.006, glow, -0.2, 0.345, 0, { ...o, cast: false });
   bulb.rotation.z = -0.25;
   const key = `light.${def.id}.on`;
-  const apply = (on) => { glow.emissiveIntensity = on ? 2.2 : 0.02; };
+  const apply = (on) => { glow.emissiveIntensity = on ? 2.2 : 0; };
   apply(ctx.state.get(key));
   ctx.state.on(key, apply);
   ctx.interact.add(g, {
