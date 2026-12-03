@@ -22,3 +22,10 @@ test('#t-2100은 한국 표준시 오후 9시예요', () => {
   assert.equal(k.hour, 21);
   assert.equal(k.minute, 0);
 });
+
+test('blinds 값으로 블라인드 시작 자리를 정해요', () => {
+  assert.equal(parseParams('?blinds=closed').blinds, 'closed');
+  assert.equal(parseParams(mergeSearch('', '#blinds-open')).blinds, 'open');
+  assert.equal(parseParams('?blinds=sideways').blinds, null);
+  assert.equal(parseParams('').blinds, null);
+});

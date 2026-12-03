@@ -86,6 +86,8 @@ export function create(ctx) {
   const anyOpen = () => keys.some((k) => ctx.state.get(k));
   ctx.interact.add(shell, {
     id: 'wardrobe.body',
+    // 안쪽 벽은 옷장 깊이만큼 더 멀어요. 옷장 앞에 서면 안쪽까지 손이 닿게 해요.
+    reach: ctx.layout.PLAYER.reach + (w.x1 - w.x0),
     label: () => (anyOpen() ? '옷장 닫기' : '옷장 열기'),
     onUse: () => {
       const open = !anyOpen();

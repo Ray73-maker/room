@@ -88,7 +88,9 @@ export function initialState(layout, params = {}, sunElevationDeg = 90) {
 
   for (const win of layout.WINDOWS) {
     if (!win.blind) continue;
-    values[`blind.${win.id}.raised`] = win.blind.raised;
+    // 주소의 blinds 값이 있으면 그 자리에서 시작해요.
+    const asked = { open: 1, half: 0.5, closed: 0 }[params.blinds];
+    values[`blind.${win.id}.raised`] = asked ?? win.blind.raised;
     values[`blind.${win.id}.tiltDeg`] = win.blind.tiltDeg;
   }
 

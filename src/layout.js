@@ -93,7 +93,7 @@ export const WALLS = [
 /**
  * 창. 두 창 모두 허리 높이에서 시작하는 흰색 샷시 미닫이창이에요 (사용자가 정함).
  * a0..a1: 벽의 긴 축 위에서 창이 차지하는 구간. sill: 창 아랫변 높이. head: 창 윗변 높이.
- * blind.raised: 블라인드를 올린 정도(0 = 다 내림, 1 = 다 올림). 반쯤 올린 상태로 시작해요.
+ * blind.raised: 블라인드를 올린 정도(0 = 다 내림, 1 = 다 올림). 반쯤 올린 상태로 시작해요. 눌러서 올리고 내려요(BLIND).
  * blind.tiltDeg: 블라인드 날개 기울기(0 = 수평으로 열림).
  */
 export const WINDOWS = [
@@ -116,6 +116,17 @@ export const WINDOWS = [
     blind: { type: 'horizontal', raised: 0.5, tiltDeg: 0 },
   },
 ];
+
+/**
+ * 블라인드 여닫기 (사용자가 정함, 2026-12-03). 눌러서 한 칸씩 올리고 내려요.
+ * stops: 멈추는 자리(올린 정도). 0 = 다 내림(날개도 눕혀서 닫음), 0.5 = 반쯤, 1 = 다 올림.
+ * seconds: 다 내린 데서 다 올리는 데 걸리는 시간. closedTiltDeg: 다 내렸을 때 날개를 눕히는 각도.
+ */
+export const BLIND = {
+  stops: [0, 0.5, 1],
+  seconds: 1.8,
+  closedTiltDeg: 80,
+};
 
 /**
  * 문. a0..a1은 벽에 뚫린 자리(문틀 바깥 치수), head는 문틀 윗변 높이예요.
@@ -278,6 +289,9 @@ export const PLAYER = {
   walkSpeed: 1.15,
   runSpeed: 2.2,
   crouchSpeed: 0.6,
+  // 손이 닿는 거리(미터). 서 있는 자리에서 누르려는 곳까지 바닥을 따라 잰 거리예요.
+  // 사용자가 정함(2026-12-03): 실제처럼 가까이 가야 스위치와 문을 쓸 수 있어요. 팔을 뻗고 몸을 조금 기울인 거리예요.
+  reach: 0.9,
   // 나가는 문 앞에 서서 방 안(남쪽)을 보고 시작해요.
   start: { x: 1.01, z: 0.55, yawDeg: 180, pitchDeg: -4 },
 };
