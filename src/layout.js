@@ -274,7 +274,10 @@ export const OUTLETS = [
 export const PLAYER = {
   eyeHeight: 1.6,
   radius: 0.22,
-  walkSpeed: 1.5, // 초당 미터
+  // 빠르기(초당 미터). 사용자가 처음 값(걷기 1.5, 달리기 3.5)이 빠르다고 해서 낮췄어요.
+  walkSpeed: 1.15,
+  runSpeed: 2.2,
+  crouchSpeed: 0.6,
   // 나가는 문 앞에 서서 방 안(남쪽)을 보고 시작해요.
   start: { x: 1.01, z: 0.55, yawDeg: 180, pitchDeg: -4 },
 };

@@ -4,8 +4,6 @@
 //         걷기와 둘러보기가 헷갈리지 않도록, 걷기는 이동 막대에서만 시작돼요.
 import { isTouchDevice } from '../ui/hud.js';
 
-const RUN_SPEED = 3.5;
-const CROUCH_SPEED = 0.8;
 const CROUCH_EYE = 0.95;
 const JUMP_HEIGHT = 0.4;
 const GRAVITY = 9.8;
@@ -107,7 +105,7 @@ export function createPlayer(ctx) {
   function update(dt) {
     if (!active()) { apply(); return; }
     const { f, r } = wish();
-    const speed = crouching ? CROUCH_SPEED : isRunning() ? RUN_SPEED : P.walkSpeed;
+    const speed = crouching ? P.crouchSpeed : isRunning() ? P.runSpeed : P.walkSpeed;
     const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
     // 앞은 (-sin, -cos), 오른쪽은 (cos, -sin)이에요. (yaw 0이 북쪽)
     const tx = (-sin * f + cos * r) * speed;
