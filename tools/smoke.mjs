@@ -189,8 +189,9 @@ try {
   await touch('pointerup', 12, 700, 400);
   const y1 = (await pose(tp)).yaw;
   check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.3, `${(y1 - y0).toFixed(2)} rad`);
-  await setPose(tp, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.5 });
+  await setPose(tp, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.675 }); // 화면 가운데가 스위치를 봐요
   await frames(tp, 3);
+  check('터치 화면에서도 손이 닿는 물건의 이름이 뜸', await until(tp, () => /불 (켜기|끄기)/.test(document.querySelector('.room-hud-prompt')?.textContent || '') && document.querySelector('.room-hud-prompt').classList.contains('is-on')));
   const pt = await tp.evaluate(() => {
     const r = window.__room, v = r.camera.position.clone().set(1.66, 1.2, 0.004).project(r.camera);
     const rect = r.canvas.getBoundingClientRect();

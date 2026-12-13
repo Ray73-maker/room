@@ -12,7 +12,7 @@ const PITCH_LIMIT = (85 * Math.PI) / 180;
 const STICK_RADIUS = 64;
 const STICK_REACH = 1.7; // 막대 가운데에서 이 배수 안쪽을 눌러야 걷기가 시작돼요
 const STICK_DEAD = 0.14; // 가운데 근처의 작은 떨림은 무시해요
-const LOOK_TOUCH = 0.0045;
+const LOOK_TOUCH = 0.003; // 손가락으로 끈 1픽셀당 도는 각도(라디안). 사용자가 너무 잘 돈다고 해서 0.0045에서 낮췄어요(2026-12-13).
 const LOOK_MOUSE = 0.0022;
 const TAP_MOVE = 9;
 const TAP_MS = 320;
@@ -150,9 +150,11 @@ export function createPlayer(ctx) {
       ctx.camera.updateProjectionMatrix();
     }
 
+    // 화면 가운데에 손이 닿는 물건이 있으면 이름표('불 켜기' 같은)를 띄워요. 터치 화면에서도 띄워서,
+    // 손이 닿는 거리 안에 들어왔는지 알 수 있게 해요(사용자 요청, 2026-12-13).
     hoverTimer -= dt;
-    if (locked && hoverTimer <= 0) {
-      hoverTimer = 0.12;
+    if ((locked || touchUi) && hoverTimer <= 0) {
+      hoverTimer = locked ? 0.12 : 0.2;
       ctx.hud.setPrompt(ctx.interact.hoverCenter());
     }
   }
