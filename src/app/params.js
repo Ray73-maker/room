@@ -98,6 +98,17 @@ export function mergeSearch(search = '', hash = '') {
   return merged.toString();
 }
 
+const ALLOWED = [
+  ['q', ['low', 'mid', 'high']],
+  ['lights', ['on', 'off']],
+  ['door', ['open', 'closed']],
+  ['blinds', ['open', 'half', 'closed']],
+  ['ao', ['0', '1']],
+  ['gi', ['0', '1']],
+  ['post', ['0', '1']],
+  ['hud', ['0', '1']],
+];
+
 export function parseParams(search = '', now = new Date()) {
   const q = new URLSearchParams(search);
   const capture = q.get('capture') === '1';
@@ -114,6 +125,12 @@ export function parseParams(search = '', now = new Date()) {
 
   const warnings = [];
   if (tRaw != null && time == null) warnings.push(`t=${tRaw} 값을 읽지 못해서 지금 시각을 써요.`);
+  // 정해진 값 가운데 하나여야 하는 것들은 틀리면 알려요. 틀린 값은 쓰지 않고 기본값으로 열어요.
+  for (const [key, allowed] of ALLOWED) {
+    const v = q.get(key);
+    if (v != null && !allowed.includes(v)) warnings.push(`${key}=${v} 값을 읽지 못했어요(${allowed.join(', ')} 가운데 하나).`);
+  }
+  if (q.get('speed') != null && positiveNumber(q.get('speed')) == null) warnings.push(`speed=${q.get('speed')} 값을 읽지 못했어요(0 이상의 숫자).`);
 
   return {
     /** 정해 준 순간. 없으면 null(실제 지금 시각을 따라가요) */

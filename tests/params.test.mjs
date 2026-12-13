@@ -35,3 +35,20 @@ test('blinds 값으로 블라인드 시작 자리를 정해요', () => {
   assert.equal(parseParams('?blinds=sideways').blinds, null);
   assert.equal(parseParams('').blinds, null);
 });
+
+test('틀린 주소 값은 기본값으로 열고 알려요', () => {
+  const p = parseParams('?lights=yes&q=hi&speed=fast');
+  assert.equal(p.lights, null);
+  assert.equal(p.quality, null);
+  assert.equal(p.warnings.length, 3);
+  assert.ok(p.warnings.some((w) => w.includes('lights=yes')));
+  assert.equal(parseParams('?lights=on&q=low&blinds=half&ao=0&hud=0').warnings.length, 0);
+});
+
+test('세로 화면에서도 옆으로 64°는 보여요', async () => {
+  const { fovForAspect } = await import('../src/player/controls.js');
+  assert.equal(fovForAspect(68, 1024 / 768), 68);
+  const v = fovForAspect(68, 768 / 1024);
+  const h = (2 * Math.atan(Math.tan((v * Math.PI) / 360) * (768 / 1024)) * 180) / Math.PI;
+  assert.ok(Math.abs(h - 64) < 0.01, `가로 시야 ${h}`);
+});

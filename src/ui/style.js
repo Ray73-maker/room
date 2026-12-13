@@ -121,6 +121,9 @@ const CSS = `
 .room-hud-hint.is-on {
   opacity: 1;
 }
+.room-hud-toast {
+  white-space: pre-line; /* 여러 알림을 줄을 바꿔 한 번에 보여요 */
+}
 .room-hud-toast:empty {
   display: none;
 }
@@ -167,6 +170,14 @@ const CSS = `
   background: rgba(255, 255, 255, 0.78);
   box-shadow: 0 1px 5px rgba(0, 0, 0, 0.4);
   will-change: transform;
+}
+
+/* 터치 화면: 왼쪽 아래 이동 막대와 오른쪽 아래 버튼을 피해서 안내와 알림을 놓아요. */
+@media (pointer: coarse) {
+  .room-hud-bottom {
+    left: calc(var(--room-hud-left) + 190px);
+    right: calc(var(--room-hud-right) + 100px);
+  }
 }
 
 @media (max-width: 520px) {

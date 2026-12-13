@@ -14,20 +14,45 @@ const STICK_REACH = 1.7; // 막대 가운데에서 이 배수 안쪽을 눌러�
 const STICK_DEAD = 0.14; // 가운데 근처의 작은 떨림은 무시해요
 const LOOK_TOUCH = 0.003; // 손가락으로 끈 1픽셀당 도는 각도(라디안). 사용자가 너무 잘 돈다고 해서 0.0045에서 낮췄어요(2026-12-13).
 const LOOK_MOUSE = 0.0022;
-const TAP_MOVE = 9;
-const TAP_MS = 320;
+const TAP_MOVE = 12; // 톡 누르기로 보는 손가락 흔들림(px)
+const TAP_MS = 450; // 톡 누르기로 보는 시간(ms). 마우스와 같아요.
+
+const POSE_KEY = 'room-pose';
+const MIN_HFOV = 64; // 세로 화면에서도 이만큼(도)은 옆으로 보이게 해요
+
+/** 이 기기에 적어 둔 마지막 자리. 없거나 읽을 수 없으면 null이에요. */
+function loadPose() {
+  try {
+    const p = JSON.parse(localStorage.getItem(POSE_KEY) || 'null');
+    if (p && [p.x, p.z, p.yaw, p.pitch].every(Number.isFinite)) return { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch };
+  } catch { /* 저장소를 쓸 수 없는 브라우저 */ }
+  return null;
+}
+
+/** 화면 비율에 맞춘 세로 시야각. 가로 화면에서는 base 그대로예요. */
+export function fovForAspect(base, aspect) {
+  const rad = Math.PI / 180;
+  const h = 2 * Math.atan(Math.tan((base * rad) / 2) * aspect) / rad;
+  if (!(aspect > 0) || h >= MIN_HFOV) return base;
+  return (2 * Math.atan(Math.tan((MIN_HFOV * rad) / 2) / aspect)) / rad;
+}
 
 export function createPlayer(ctx) {
   const P = ctx.layout.PLAYER;
   const canvas = ctx.canvas;
   const start = P.start;
   const pose = { x: start.x, z: start.z, yaw: (start.yawDeg * Math.PI) / 180, pitch: (start.pitchDeg * Math.PI) / 180 };
+  // 다시 열면 이 기기에서 마지막으로 서 있던 자리에서 시작해요(사용자가 고름, 2026-12-13). 주소에 cam이 있으면 그쪽이 먼저예요.
+  const saved = ctx.params.cam || ctx.params.capture ? null : loadPose();
+  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius)) Object.assign(pose, saved);
+  let saveTimer = 0;
+  let savedText = '';
   const vel = { x: 0, z: 0 };
   let eye = P.eyeHeight;
   let crouching = false;
   let runOn = false; // 달리기 버튼으로 켠 상태
   let fovNow = ctx.camera.fov;
-  const baseFov = ctx.camera.fov;
+  const baseFov = ctx.camera.fov; // 가로 화면에서의 세로 시야각(도)
   let jumpY = 0;
   let jumpV = 0;
 
@@ -42,7 +67,9 @@ export function createPlayer(ctx) {
   let runBtn = null;
   let stickEl = null;
   let moveLabel = null;
-  const touchUi = typeof document !== 'undefined' && isTouchDevice() && ctx.params.hud !== false && !ctx.params.capture;
+  // 터치 기기면 화면 글을 숨겨도(hud=0) 왼쪽 아래를 끌어 걸을 수 있어요. 막대와 버튼은 글을 보일 때만 그려요.
+  const touchDevice = typeof document !== 'undefined' && isTouchDevice() && !ctx.params.capture;
+  const touchUi = touchDevice && ctx.params.hud !== false;
   const home = { x: 0, y: 0 }; // 이동 막대의 가운데(화면 좌표)
 
   function apply() {
@@ -143,7 +170,9 @@ export function createPlayer(ctx) {
     apply();
 
     // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
-    const fovWanted = baseFov + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
+    // 아이패드를 세로로 들면 가로 시야가 좁아져 답답해서, 가로 시야가 MIN_HFOV보다 좁아지지 않게 세로 시야를 넓혀요.
+    const fit = ctx.params.capture ? baseFov : fovForAspect(baseFov, ctx.camera.aspect);
+    const fovWanted = fit + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
     if (Math.abs(fovWanted - fovNow) > 0.02) {
       fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 6));
       ctx.camera.fov = fovNow;
@@ -155,7 +184,20 @@ export function createPlayer(ctx) {
     hoverTimer -= dt;
     if ((locked || touchUi) && hoverTimer <= 0) {
       hoverTimer = locked ? 0.12 : 0.2;
-      ctx.hud.setPrompt(ctx.interact.hoverCenter());
+      const label = ctx.interact.hoverCenter();
+      ctx.hud.setPrompt(label);
+      // 터치 화면에서는 이름표가 뜰 때만 가운데 점을 보여서, 어디를 누르면 되는지 알게 해요.
+      if (!locked) ctx.hud.setCrosshair(!!label);
+    }
+
+    saveTimer -= dt;
+    if (saveTimer <= 0 && !ctx.params.capture) {
+      saveTimer = 2;
+      const text = JSON.stringify({ x: +pose.x.toFixed(3), z: +pose.z.toFixed(3), yaw: +pose.yaw.toFixed(3), pitch: +pose.pitch.toFixed(3) });
+      if (text !== savedText) {
+        savedText = text;
+        try { localStorage.setItem(POSE_KEY, text); } catch { /* 저장할 수 없으면 그냥 넘어가요 */ }
+      }
     }
   }
 
@@ -210,6 +252,10 @@ export function createPlayer(ctx) {
     placeStick();
     window.addEventListener('resize', placeStick);
     window.addEventListener('orientationchange', () => setTimeout(placeStick, 250));
+  } else if (touchDevice) {
+    // 글을 숨긴 터치 화면: 막대는 그리지 않지만 걷는 자리는 같아요.
+    placeStick();
+    window.addEventListener('resize', placeStick);
   }
 
   // ── 수그리기와 뛰어오르기 버튼 (터치 화면에서만 보여요)
@@ -294,7 +340,7 @@ export function createPlayer(ctx) {
     e.preventDefault();
     grab(e.pointerId);
     // 걷기는 이동 막대 위나 그 둘레를 눌렀을 때만 시작돼요. 그 밖의 화면은 모두 둘러보기예요.
-    if (touchUi && !stick && Math.hypot(e.clientX - home.x, e.clientY - home.y) <= STICK_RADIUS * STICK_REACH) {
+    if (touchDevice && !stick && Math.hypot(e.clientX - home.x, e.clientY - home.y) <= STICK_RADIUS * STICK_REACH) {
       stick = { id: e.pointerId, dx: 0, dy: 0 };
       moveStick(e.clientX, e.clientY);
     } else {

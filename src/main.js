@@ -24,7 +24,6 @@ function start() {
   decorate(ctx.materials);
   ctx.post = createPost(ctx);
   if (params.debug || params.capture) window.__room = ctx;
-  for (const w of params.warnings) ctx.hud.toast(w, 4000);
 
   // 조명을 가장 먼저 움직여야 다른 것들이 그 프레임의 해 위치를 읽어요.
   // 조명과 벽이 실패하면 방을 열 수 없어서 멈춰요. 물건 하나가 실패하면 그 물건만 빼고 열어요.
@@ -55,6 +54,11 @@ function start() {
       ctx.camera.updateProjectionMatrix();
     }
   }
+
+  // 주소 값을 잘못 썼으면 한 알림에 모아 알려요.
+  const warnings = [...params.warnings];
+  if (params.cam && !spot) warnings.push(`cam=${params.cam} 자리를 몰라요(${ctx.layout.CAPTURE_SPOTS.map((s) => s.id).join(', ')} 가운데 하나).`);
+  if (warnings.length) ctx.hud.toast(warnings.join('\n'), 6000);
 
   // 주소의 # 값이 바뀌면 새 값으로 다시 시작해요.
   window.addEventListener('hashchange', () => location.reload());
@@ -125,7 +129,7 @@ function start() {
 function makeDebug(ctx) {
   const el = document.createElement('pre');
   el.style.cssText =
-    'position:fixed;left:calc(8px + env(safe-area-inset-left,0px));top:calc(44px + env(safe-area-inset-top,0px));margin:0;padding:8px 10px;' +
+    'position:fixed;left:calc(8px + env(safe-area-inset-left,0px));top:calc(76px + env(safe-area-inset-top,0px));margin:0;padding:8px 10px;' +
     'background:rgba(0,0,0,0.6);color:#e8f0e8;font:11px/1.45 ui-monospace,Menlo,monospace;border-radius:8px;pointer-events:none;z-index:9;white-space:pre-wrap;max-width:70vw';
   document.body.appendChild(el);
   const gl = ctx.view.gl;
