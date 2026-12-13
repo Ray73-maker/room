@@ -42,12 +42,27 @@ export function create(ctx) {
   }
 
   // 벽: 문과 창 자리를 피해서 상자로 쌓아요.
+  // 바깥벽은 방 쪽 면만 벽지를 바르고, 바깥을 향한 면은 바깥 마감(밝은 회색 칠)으로 해요.
+  // 창 밖으로 다른 방의 바깥벽이 보일 때 방 안 벽지가 보이지 않게요.
+  // 상자 면의 순서(three의 BoxGeometry): +x, -x, +y, -y, +z, -z
+  const outsideMat = ctx.materials.get('exterior');
+  const FACE_INDEX = { x1: 0, x0: 1, z1: 4, z0: 5 };
+  const materialsOf = (wall) => {
+    if (!wall.exterior) return wallMat;
+    const inside = new Set((wall.faces ?? []).map((f) => f.side));
+    const list = Array(6).fill(wallMat);
+    for (const side of wall.along === 'x' ? ['z0', 'z1'] : ['x0', 'x1']) {
+      if (!inside.has(side)) list[FACE_INDEX[side]] = outsideMat;
+    }
+    return list;
+  };
   for (const wall of L.WALLS) {
     const alongX = wall.along === 'x';
+    const mat = materialsOf(wall);
     const seg = (a0, a1, y0, y1) => {
       if (a1 - a0 < 1e-4 || y1 - y0 < 1e-4) return;
-      if (alongX) box(group, a0, a1, y0, y1, wall.z0, wall.z1, wallMat, { name: wall.id });
-      else box(group, wall.x0, wall.x1, y0, y1, a0, a1, wallMat, { name: wall.id });
+      if (alongX) box(group, a0, a1, y0, y1, wall.z0, wall.z1, mat, { name: wall.id });
+      else box(group, wall.x0, wall.x1, y0, y1, a0, a1, mat, { name: wall.id });
     };
     let a = alongX ? wall.x0 : wall.z0;
     for (const o of openingsOf(L, wall.id)) {

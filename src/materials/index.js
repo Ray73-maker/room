@@ -45,6 +45,8 @@ const DEFINITIONS = {
 
   // 가구
   furnitureWhite: { color: 0xf0efeb, roughness: 0.5 },
+  // 거울 틀: 흰 벽에 묻히지 않게 조금 짙은 연회색이에요(사용자가 고름, 2026-12-13).
+  mirrorFrame: { color: 0xb4b2ad, roughness: 0.45 },
   mattress: { color: 0xe9e6de, roughness: 0.95 },
   bedding: { color: 0xe1e3e6, roughness: 0.95 },
   pillow: { color: 0xf2f1ed, roughness: 0.95 },

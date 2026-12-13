@@ -17,7 +17,7 @@ export function create(ctx) {
   const fx = m.facing[0];
   const face = fx > 0 ? wall.x1 : wall.x0;
   const x0 = Math.min(face, face + fx * m.depth), x1 = Math.max(face, face + fx * m.depth);
-  box(g, x0, x1, m.bottom, m.top, m.a0, m.a1, ctx.materials.get('furnitureWhite'), { r: 0.004, name: '거울 틀' });
+  box(g, x0, x1, m.bottom, m.top, m.a0, m.a1, ctx.materials.get('mirrorFrame'), { r: 0.004, name: '거울 틀' });
 
   const tier = ctx.quality.tier;
   const scale = tier === 'high' ? 1 : tier === 'mid' ? 0.75 : 0.5;
