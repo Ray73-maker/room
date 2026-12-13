@@ -77,7 +77,8 @@ export function decorate(materials) {
   // 칠한 겉면: 가구, 문, 창틀의 아주 얕은 오돌토돌함 (한 장 0.3 m)
   const paintN = fbm(256, 40, 2, 21);
   const paint = grayTexture(256, (i) => 0.5 + (paintN[i] - 0.5) * 0.6, 0.3);
-  for (const name of ['furnitureWhite', 'doorLeaf', 'doorFrame', 'baseboard', 'moulding']) set(name, { bumpMap: paint, bumpScale: 0.35 });
+  for (const name of ['doorLeaf', 'doorFrame', 'baseboard', 'moulding']) set(name, { bumpMap: paint, bumpScale: 0.35 });
+  set('furnitureWhite', { bumpMap: paint, bumpScale: 0.15 }); // 가구는 매끈한 칠이라 더 얕게 해요
 
   // 천: 굵은 주름 위에 촘촘한 올 (한 장 1 m, 올 간격 약 6 mm)
   const size = 1024, threads = 160;

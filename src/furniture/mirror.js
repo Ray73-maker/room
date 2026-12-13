@@ -25,7 +25,7 @@ export function create(ctx) {
   const glass = new Reflector(new PlaneGeometry(w, h), {
     textureWidth: Math.round(448 * scale),
     textureHeight: Math.round((448 * scale * h) / w),
-    color: new Color().setRGB(0.5, 0.5, 0.5), // 비친 모습의 색을 바꾸지 않는 값(밝기 그대로)
+    color: new Color().setRGB(0.45, 0.465, 0.46), // 실제 거울처럼 비친 모습이 조금 어둡고 아주 옅게 청록빛이에요
     clipBias: 0.002,
     multisample: 0, // 아이패드에서 안전하게
   });

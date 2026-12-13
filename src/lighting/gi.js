@@ -10,9 +10,10 @@
 // 먼저 모든 격자를 비운 채로 직접 닿는 빛만 담고, 그 뒤에 되비침을 한 번씩 더해요.
 // 밤에 등을 끌 때는 다시 계산이 끝나기를 기다리지 않고 보이는 격자를 바로 비워요. 느린 기기에서도
 // 끄는 순간 방이 어두워지고, 남은 빛(다른 등, 밤하늘)은 계산이 끝나는 대로 돌아와요.
-import { Data3DTexture, HalfFloatType, RGBAFormat } from 'three';
+import { Color, Data3DTexture, HalfFloatType, RGBAFormat } from 'three';
 import { LightProbeGridWebGL } from 'three/addons/lighting/LightProbeGridWebGL.js';
 
+const NIGHT_FLOOR_TINT = new Color(0.82, 0.9, 1); // 밤에 반사광을 계산할 때 바닥 색에 곱하는 값
 const SPACING = 0.47; // 측정점 사이 간격(미터)
 const CUBE = 16; // 측정점 하나가 둘러보는 그림의 한 변(화소)
 const FIRST_BOUNCES = 1; // 처음 열 때 한꺼번에 계산하는 되비침 횟수(나머지는 그 뒤에 나눠서 더해요. 여는 시간을 줄이려고 적게 잡아요)
@@ -78,13 +79,21 @@ export function createGI(ctx) {
   let aroundCursor = -1; // 0 이상이면 다시 계산하는 중
 
   const hidden = [];
+  // 밤에는 나무 바닥에서 되비친 빛이 벽과 천장을 누렇게 물들여서, 계산하는 동안만 바닥 색에서 붉은 기를 덜어요.
+  // 바닥의 보이는 색과 낮의 빛은 그대로예요.
+  const floor = ctx.materials.get('floor');
+  const floorColor = floor.color.clone();
   const withHidden = (fn) => {
     // 거울처럼 그릴 때마다 장면을 한 번 더 그리는 것은 계산하는 동안 숨겨요.
     hidden.length = 0;
     scene.traverse((o) => {
       if (o.userData.skipGI && o.visible) { o.visible = false; hidden.push(o); }
     });
-    try { fn(); } finally { for (const o of hidden) o.visible = true; }
+    if (!ctx.sun.isUp) floor.color.copy(floorColor).multiply(NIGHT_FLOOR_TINT);
+    try { fn(); } finally {
+      for (const o of hidden) o.visible = true;
+      floor.color.copy(floorColor);
+    }
   };
 
   // 직접 닿는 빛만 담을 때, 그리고 보이는 격자를 잠깐 비울 때 쓰는 빈 질감이에요.

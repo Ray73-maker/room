@@ -213,7 +213,10 @@ export function create(ctx) {
 
     // 노출은 빛이 다 정해진 뒤에 재요.
     if (ready) {
-      exposure.key = 0.3 + 0.13 * dayFactor; // 밤에는 조금 차분하게
+      // 밤에는 조금 차분하게. 해가 낮은 아침과 해 질 녘은 한낮보다 어둡게 해서 시각이 바뀐 느낌이 나게 해요
+      // (해 높이 2°에서 한낮의 0.65배, 20° 위로는 같아요).
+      const lowSunKey = 0.65 + 0.35 * clamp((el - 2) / 18, 0, 1);
+      exposure.key = (0.3 + 0.13 * dayFactor) * lerp(1, lowSunKey, dayFactor);
       exposure.max = lerp(EXPOSURE_MAX_NIGHT, EXPOSURE_MAX_DAY, dayFactor);
       exposure.update(dt, !fading && !(gi && gi.busy));
     }

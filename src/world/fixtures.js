@@ -5,6 +5,8 @@ import { box } from './util.js';
 // 켠 천장 등 판의 밝기. 1.6이면 아이패드에서 하얀 덩어리로 크게 번져서 낮췄어요(2026-12-13).
 // 화면에서 1을 넘으면 빛 번짐이 생기는데, 등을 켠 방의 노출(0.4~0.8)에서 1을 넘지 않는 값이에요.
 const CEILING_PANEL_GLOW = 1.15;
+const PANEL_FRAME = 0.015; // 천장 등 테의 폭(m)
+const OFF_PANEL_SHADE = 0.93; // 꺼진 등 판의 밝기(천장보다 조금 어둡게)
 
 export function create(ctx) {
   const L = ctx.layout;
@@ -16,8 +18,21 @@ export function create(ctx) {
   for (const def of L.LIGHTS.filter((x) => x.kind === 'ceiling')) {
     const s = def.size / 2;
     const material = ctx.materials.clone('ledDiffuser');
-    box(group, def.x - s, def.x + s, H - 0.05, H - 0.001, def.z - s, def.z + s, material, { cast: false, r: 0.01, name: def.name });
-    const apply = (on) => { material.emissiveIntensity = on ? CEILING_PANEL_GLOW : 0; };
+    const lit = material.color.clone();
+    // 빛나지 않는 흰 테(폭 1.5 cm, 높이 4 cm)를 두르고, 빛나는 판은 그 안쪽에 얇게 넣어요.
+    const frame = ctx.materials.get('lampFrame');
+    const t = PANEL_FRAME, low = H - 0.04;
+    box(group, def.x - s, def.x + s, low, H - 0.001, def.z - s, def.z - s + t, frame, { cast: false });
+    box(group, def.x - s, def.x + s, low, H - 0.001, def.z + s - t, def.z + s, frame, { cast: false });
+    box(group, def.x - s, def.x - s + t, low, H - 0.001, def.z - s + t, def.z + s - t, frame, { cast: false });
+    box(group, def.x + s - t, def.x + s, low, H - 0.001, def.z - s + t, def.z + s - t, frame, { cast: false });
+    box(group, def.x - s + t, def.x + s - t, H - 0.032, H - 0.002, def.z - s + t, def.z + s - t, material, { cast: false, name: def.name });
+    // 꺼져 있으면 판을 천장보다 조금 어둡게 해서, 낮에도 등이 어디 있는지 보여요.
+    const apply = (on) => {
+      material.emissiveIntensity = on ? CEILING_PANEL_GLOW : 0;
+      material.color.copy(lit);
+      if (!on) material.color.multiplyScalar(OFF_PANEL_SHADE);
+    };
     apply(ctx.state.get(`light.${def.id}.on`));
     ctx.state.on(`light.${def.id}.on`, apply);
   }

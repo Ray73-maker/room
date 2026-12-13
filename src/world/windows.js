@@ -57,7 +57,8 @@ export function create(ctx) {
     b(mid - 0.035, mid + 0.035, w.sill + FRAME, w.head - FRAME, 0.07, 0.15, frameMat);
     // 유리는 구석 그늘 계산에서 빼요(안 그러면 유리 전체가 그늘진 벽처럼 어두워져요).
     b(w.a0 + FRAME, w.a1 - FRAME, w.sill + FRAME, w.head - FRAME, 0.105, 0.11, ctx.materials.get('glass'), { cast: false, recv: false }).userData.noAO = true;
-    b(w.a0 - 0.03, w.a1 + 0.03, w.sill - 0.03, w.sill, -0.05, 0.06, frameMat);
+    // 창턱 판은 창 아래 벽 윗면보다 2 mm 높여서, 두 면이 같은 높이에서 겹쳐 깜빡이지 않게 해요.
+    b(w.a0 - 0.03, w.a1 + 0.03, w.sill - 0.03, w.sill + 0.002, -0.05, 0.06, frameMat);
     if (!w.blind) continue;
 
     // ── 블라인드

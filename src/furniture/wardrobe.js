@@ -40,7 +40,8 @@ export function create(ctx) {
     pivot.position.set(body, 0, hingeZ);
     g.add(pivot);
     const o = { moving: true };
-    box(pivot, -doorT, 0, plinth + 0.01, w.h - 0.004, Math.min(0, dir * width), Math.max(0, dir * width), m, o);
+    // 모서리를 살짝 둥글려서, 문 사이 3 mm 틈이 끊긴 점선이 아니라 이어진 홈으로 보여요.
+    box(pivot, -doorT, 0, plinth + 0.01, w.h - 0.004, Math.min(0, dir * width), Math.max(0, dir * width), m, { ...o, r: 0.003 });
     const h0 = dir * (width - 0.045), h1 = dir * (width - 0.03);
     box(pivot, -doorT - 0.02, -doorT, 0.95, 1.2, Math.min(h0, h1), Math.max(h0, h1), metal, o);
 
