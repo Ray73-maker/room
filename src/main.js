@@ -27,9 +27,17 @@ function start() {
   for (const w of params.warnings) ctx.hud.toast(w, 4000);
 
   // 조명을 가장 먼저 움직여야 다른 것들이 그 프레임의 해 위치를 읽어요.
+  // 조명과 벽이 실패하면 방을 열 수 없어서 멈춰요. 물건 하나가 실패하면 그 물건만 빼고 열어요.
   const parts = [];
   for (const module of [lighting, shell, ...PARTS]) {
-    const part = module.create(ctx);
+    let part;
+    try {
+      part = module.create(ctx);
+    } catch (e) {
+      if (module === lighting || module === shell) throw e;
+      errors.push('물건 하나를 만들지 못했어요: ' + String(e && e.stack ? e.stack : e));
+      continue;
+    }
     if (!part) continue;
     if (part.object3d) ctx.scene.add(part.object3d);
     parts.push(part);
@@ -62,15 +70,25 @@ function start() {
     const frameMs = now - last;
     last = now;
 
-    ctx.time.update(dt);
-    for (const part of parts) part.update?.(dt);
-    ctx.player.update(dt);
-    if (spot && params.capture) ctx.camera.position.set(...spot.pos);
-    ctx.runUpdaters(dt);
-    ctx.interact.update?.(dt);
-    ctx.hud.update(dt);
-    ctx.view.render(ctx.scene, ctx.camera);
-    ctx.view.adapt(frameMs);
+    // 한 프레임에서 오류가 나도 다음 프레임은 계속 그려요. 같은 오류를 매 프레임 쌓지 않게 처음 몇 번만 적어요.
+    try {
+      ctx.time.update(dt);
+      for (const part of parts) part.update?.(dt);
+      ctx.player.update(dt);
+      if (spot && params.capture) ctx.camera.position.set(...spot.pos);
+      ctx.runUpdaters(dt);
+      ctx.interact.update?.(dt);
+      ctx.hud.update(dt);
+    } catch (e) {
+      frameError(e);
+    }
+    try {
+      ctx.view.render(ctx.scene, ctx.camera);
+    } catch (e) {
+      frameError(e);
+    }
+    // 처음 여는 반사광 계산처럼 잠깐 느린 것을 기기가 느린 것으로 알고 화질을 낮추지 않게, 그동안은 세지 않아요.
+    if (!ctx.gi?.busy) ctx.view.adapt(frameMs);
     debug?.(frameMs);
 
     frames++;
@@ -90,6 +108,16 @@ function start() {
       window.__captureReady = true;
     }
   }
+  let frameErrors = 0;
+  function frameError(e) {
+    frameErrors++;
+    if (frameErrors <= 3) errors.push(String(e && e.stack ? e.stack : e));
+    // 아직 처음 화면(준비 글)이 남아 있으면 그 자리에 알려요.
+    if (boot && !boot.classList.contains('done')) {
+      boot.textContent = '방을 그리는 데 문제가 생겼어요.\n' + String(e && e.message ? e.message : e);
+    }
+  }
+
   requestAnimationFrame(frame);
 }
 
@@ -132,6 +160,11 @@ try {
   start();
 } catch (e) {
   errors.push(String(e && e.stack ? e.stack : e));
-  if (boot) boot.textContent = '방을 여는 데 문제가 생겼어요.\n' + String(e && e.message ? e.message : e);
+  const message = String(e && e.message ? e.message : e);
+  if (boot) {
+    boot.textContent = /webgl/i.test(message)
+      ? '이 기기에서 3D 그리기(WebGL)를 켤 수 없어요.\n사파리를 닫았다가 다시 열어 보세요.'
+      : '방을 여는 데 문제가 생겼어요.\n' + message;
+  }
   throw e;
 }

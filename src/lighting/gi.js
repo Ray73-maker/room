@@ -248,7 +248,7 @@ export function createGI(ctx) {
         return;
       }
       if (ctx.versions.gi !== lastVersion) {
-        // 문이나 옷장 문이 움직였어요(등 스위치도 이 값을 올리지만, 그때는 처음부터 다시 계산하는 중이에요).
+        // 문이나 옷장 문, 블라인드가 움직였어요. 등을 켜고 끄는 것은 basic.js가 따로 알아채요.
         lastVersion = ctx.versions.gi;
         extend(SHAPE_ROUNDS);
       }

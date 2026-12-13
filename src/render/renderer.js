@@ -35,7 +35,9 @@ export function createRenderer(canvas, params) {
 
   const renderer = new WebGLRenderer({
     canvas,
-    antialias: quality.antialias,
+    // 후처리를 쓰면 장면은 후처리 그림판에 그려지고 SMAA가 가장자리를 다듬어요. 그때 캔버스의 MSAA는
+    // 쓰이지 않고 메모리만 차지해서, 후처리를 끌 때(post=0)만 켜요.
+    antialias: quality.antialias && params.post === false,
     alpha: false,
     stencil: false,
     powerPreference: 'high-performance',
@@ -179,8 +181,9 @@ export function createRenderer(canvas, params) {
       const avg = sampleMs / sampleFrames;
       sampleMs = 0;
       sampleFrames = 0;
-      // 평균 30 ms(초당 33장 아래)가 3초 이어지면 15% 낮춰요.
-      slowMs = avg > 30 ? slowMs + 1000 : 0;
+      // 평균 36 ms(초당 28장 아래)가 3초 이어지면 15% 낮춰요. 아이패드 저전력 모드는 초당 30장(33 ms)으로
+      // 묶이는데, 이것을 느린 기기로 알고 화질을 낮추지 않게 30 ms보다 조금 넉넉히 잡아요.
+      slowMs = avg > 36 ? slowMs + 1000 : 0;
       if (slowMs >= 3000 && adaptScale > 0.5) {
         slowMs = 0;
         adaptScale = Math.max(0.5, adaptScale * 0.85);

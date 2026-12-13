@@ -6,6 +6,7 @@
 import { build as esbuild } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -63,7 +64,10 @@ export async function writeHtml({ single = false } = {}) {
     throw new Error(`index.html에 ${SCRIPT_TAG} 줄이 있어야 해요.`);
   }
   await mkdir(DIST, { recursive: true });
-  await writeFile(join(DIST, 'index.html'), html);
+  // 올린 뒤에 아이패드가 예전 app.js를 캐시에서 쓰지 않게, 내용이 바뀌면 주소 끝의 값도 바뀌게 해요.
+  const appJs = await readFile(join(DIST, 'app.js'));
+  const version = createHash('sha256').update(appJs).digest('hex').slice(0, 8);
+  await writeFile(join(DIST, 'index.html'), html.replace(SCRIPT_TAG, () => SCRIPT_TAG.replace('./app.js', `./app.js?v=${version}`)));
   if (single) {
     const js = await readFile(join(DIST, 'app.js'), 'utf8');
     // 스크립트 안의 </script 와 <!-- 가 HTML을 끊지 않게 바꿔 둬요.

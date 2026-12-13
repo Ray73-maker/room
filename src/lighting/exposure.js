@@ -10,6 +10,8 @@ const KEY = 0.4; // 중간 밝기를 화면에서 이만큼으로 맞춰요. 흰
 const MIN = 0.04, MAX = 5;
 const HIGHLIGHT = 1.6; // 둘레에서 가장 밝은 쪽(위 3%)이 화면에서 이 값을 넘지 않게 해요
 const TICK = 0.1; // 이 간격(초)으로 한 방향씩 돌아가며 재요. 여섯 방향을 다 도는 데 0.6초쯤 걸려요.
+const TICK_STILL = 0.4; // 가만히 서 있고 빛도 그대로일 때의 간격(초)
+const STILL_M = 0.05; // 이만큼(미터) 안에서만 움직였으면 가만히 있는 것으로 봐요
 // 동, 서, 위, 아래, 남, 북
 const FACES = [
   { dir: [1, 0, 0], up: [0, 1, 0] }, { dir: [-1, 0, 0], up: [0, 1, 0] },
@@ -30,6 +32,7 @@ export function createExposure(ctx) {
   let wanted = renderer.toneMappingExposure;
   let waiting = false;
   let timer = 0;
+  const lastEye = new Vector3(); // 밝기를 덜 자주 잴지 정할 때 쓰는 마지막 눈 위치
   let first = true;
   let next = 0;
 
@@ -89,7 +92,8 @@ export function createExposure(ctx) {
     /** 여섯 방향에서 잰 밝기(진단과 조정용). 방향마다 size×size개씩, 동·서·위·아래·남·북 순서예요. */
     get samples() { return lum; },
     size: N,
-    update(dt) {
+    /** calm: 등이 켜지고 꺼지는 중도, 반사광을 계산하는 중도 아니에요. 그때 눈이 거의 그대로면 덜 자주 재요. */
+    update(dt, calm = false) {
       if (first || ctx.params.capture) {
         // 처음과 화면 찍기에서는 여섯 방향을 바로 다 재서 바로 맞춰요.
         first = false;
@@ -98,8 +102,11 @@ export function createExposure(ctx) {
         return;
       }
       timer -= dt;
+      const eye = ctx.camera.position;
+      const still = calm && eye.distanceToSquared(lastEye) < STILL_M * STILL_M;
+      if (!still) lastEye.copy(eye);
       if (timer <= 0 && !waiting) {
-        timer = TICK;
+        timer = still ? TICK_STILL : TICK;
         waiting = true;
         const face = next;
         next = (next + 1) % FACES.length;

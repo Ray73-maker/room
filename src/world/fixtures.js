@@ -41,7 +41,8 @@ export function create(ctx) {
     ctx.interact.add(node, {
       id: sw.id,
       label: () => (ctx.state.get(key) ? '불 끄기' : '불 켜기'),
-      onUse: () => { ctx.state.set(key, !ctx.state.get(key)); ctx.invalidate('gi'); },
+      // 반사광은 basic.js가 등이 켜지고 꺼지는 것을 보고 처음부터 다시 계산해요.
+    onUse: () => ctx.state.set(key, !ctx.state.get(key)),
     });
   }
 

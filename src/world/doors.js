@@ -86,6 +86,7 @@ export function create(ctx) {
     const openAngle = ((d.openDeg ?? 90) * Math.PI) / 180;
     let tNow = ctx.state.get(`door.${d.id}.open`) ? 1 : 0;
     let rattle = 0;
+    let swung = false; // 이번 움직임에서 문짝이 실제로 돌았는지
     let frame = 0;
     // 문이 움직이는 동안에는 사람을 밀어내지 않아요(문 뒤에 갇히지 않게). 멈추면 다시 막아요.
     const place = (atRest = true) => {
@@ -131,8 +132,14 @@ export function create(ctx) {
       place(tNow === target);
       ctx.state.set(`door.${d.id}.t`, tNow);
       const done = tNow === target && rattle === 0;
-      if (done) ctx.invalidate('all');
-      else if (frame++ % 3 === 0) ctx.invalidate('shadows');
+      // 잠긴 현관문은 제자리에서 덜컹거리기만 해요. 그림자가 거의 그대로라 반사광은 다시 계산하지 않아요.
+      if (done) {
+        ctx.invalidate(swung ? 'all' : 'shadows');
+        swung = false;
+      } else if (tNow !== target) {
+        swung = true;
+        if (frame++ % 3 === 0) ctx.invalidate('shadows');
+      }
     });
   }
 

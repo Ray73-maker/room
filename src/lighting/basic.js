@@ -202,7 +202,8 @@ export function create(ctx) {
       const giMoved = Math.acos(clamp(giDir.dot(dir), -1, 1)) * MathUtils.RAD2DEG;
       if (fading) {
         gi.refresh(true, dimming && dayFactor < BLANK_BELOW_DAY);
-      } else if (giMoved > 0.5) {
+      } else if (giMoved > (el > 10 ? 2 : 0.5)) {
+        // 빛이 빨리 바뀌는 아침과 해 질 녘에는 0.5°마다, 해가 높을 때는 2°마다 따라가요.
         giDir.copy(dir);
         // 해가 지평선 아래 깊이 있을 때는 조금 움직여도 빛이 달라지지 않으니 다시 계산하지 않아요.
         if (giMoved > 5 || el > NIGHT_BELOW_DEG) gi.refresh(giMoved > 5);
@@ -214,7 +215,7 @@ export function create(ctx) {
     if (ready) {
       exposure.key = 0.3 + 0.13 * dayFactor; // 밤에는 조금 차분하게
       exposure.max = lerp(EXPOSURE_MAX_NIGHT, EXPOSURE_MAX_DAY, dayFactor);
-      exposure.update(dt);
+      exposure.update(dt, !fading && !(gi && gi.busy));
     }
   }
 
