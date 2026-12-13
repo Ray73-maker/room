@@ -80,10 +80,13 @@ export function create(ctx) {
       const strip = (b0, b1) => {
         if (b1 - b0 < 0.02) return;
         const t = BASEBOARD_T, m = ctx.materials.get('baseboard');
-        if (face.side === 'z1') box(group, b0, b1, 0, BASEBOARD_H, wall.z1, wall.z1 + t, m, { cast: false, name: '걸레받이' });
-        else if (face.side === 'z0') box(group, b0, b1, 0, BASEBOARD_H, wall.z0 - t, wall.z0, m, { cast: false, name: '걸레받이' });
-        else if (face.side === 'x1') box(group, wall.x1, wall.x1 + t, 0, BASEBOARD_H, b0, b1, m, { cast: false, name: '걸레받이' });
-        else box(group, wall.x0 - t, wall.x0, 0, BASEBOARD_H, b0, b1, m, { cast: false, name: '걸레받이' });
+        let mesh;
+        if (face.side === 'z1') mesh = box(group, b0, b1, 0, BASEBOARD_H, wall.z1, wall.z1 + t, m, { cast: false, name: '걸레받이' });
+        else if (face.side === 'z0') mesh = box(group, b0, b1, 0, BASEBOARD_H, wall.z0 - t, wall.z0, m, { cast: false, name: '걸레받이' });
+        else if (face.side === 'x1') mesh = box(group, wall.x1, wall.x1 + t, 0, BASEBOARD_H, b0, b1, m, { cast: false, name: '걸레받이' });
+        else mesh = box(group, wall.x0 - t, wall.x0, 0, BASEBOARD_H, b0, b1, m, { cast: false, name: '걸레받이' });
+        // 얇은 윗면에서 구석 그늘 계산이 흔들려 벽 발치에 점선이 생겨요. 그늘 계산에서만 빼요.
+        mesh.userData.noAO = true;
       };
       for (const d of doors) {
         if (d.a1 <= face.a0 || d.a0 >= face.a1) continue;

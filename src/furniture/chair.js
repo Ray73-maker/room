@@ -1,5 +1,5 @@
 // 바퀴 달린 책상 의자. 책상(북쪽)을 보고 놓여 있어요.
-import { Group, Mesh, SphereGeometry } from 'three';
+import { BoxGeometry, Group, Mesh, SphereGeometry } from 'three';
 import { box, cylinder } from '../world/util.js';
 
 export function create(ctx) {
@@ -13,7 +13,10 @@ export function create(ctx) {
   g.rotation.y = (c.yawDeg * Math.PI) / 180;
   const o = { moving: true };
   box(g, -0.23, 0.23, c.seatH - 0.07, c.seatH, -0.23, 0.23, fabric, { r: 0.03, ...o });
-  box(g, -0.21, 0.21, c.seatH + 0.12, c.seatH + 0.62, 0.2, 0.25, fabric, { r: 0.022, ...o });
+  const back = new Mesh(backrestGeometry(), fabric);
+  back.position.set(0, c.seatH + 0.13, 0.225);
+  back.castShadow = back.receiveShadow = true;
+  g.add(back);
   box(g, -0.02, 0.02, c.seatH - 0.02, c.seatH + 0.2, 0.2, 0.235, dark, o);
   cylinder(g, 0.026, 0.026, c.seatH - 0.15, ctx.materials.get('chrome'), 0, (c.seatH - 0.07 + 0.08) / 2 + 0.01, 0, o);
   const wheel = new SphereGeometry(0.03, 12, 8);
@@ -28,4 +31,28 @@ export function create(ctx) {
     arm.add(w);
   }
   return { object3d: g };
+}
+
+// 등받이: 아래가 좁고 어깨가 넓으며, 위 모서리가 둥글고, 앉은 사람 쪽으로 오목하게 휘어요.
+// 잘게 나눈 얇은 상자를 구부려 만들어요. 원점은 등받이 아래 가운데예요.
+function backrestGeometry() {
+  const W = 0.42, H = 0.48, T = 0.03, R = 0.12;
+  const geo = new BoxGeometry(W, H, T, 20, 16, 1);
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i) + H / 2, z = pos.getZ(i);
+    const v = y / H;
+    // 아래는 좁게(허리), 위는 넓게(어깨).
+    x *= 0.78 + 0.22 * Math.sqrt(v);
+    // 위 두 모서리를 둥글게 깎아요.
+    const half = (W / 2) * (0.78 + 0.22 * Math.sqrt(v));
+    const ex = Math.abs(x) - (half - R);
+    if (ex > 0) y = Math.min(y, H - R + Math.sqrt(Math.max(0, R * R - ex * ex)));
+    // 양옆이 앞(북쪽)으로 감싸고, 허리 부분이 살짝 앞으로 나와요.
+    z -= 0.9 * x * x + 0.018 * Math.sin(Math.PI * Math.min(1, v * 1.6));
+    pos.setXYZ(i, x, y, z);
+    uv.setXY(i, x, y);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }

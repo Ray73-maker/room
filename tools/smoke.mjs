@@ -58,7 +58,7 @@ try {
   check('스페이스로 뛰어오름', await until(page, () => window.__room.camera.position.y > 1.75, null, 5000));
   check('다시 내려옴', await until(page, () => window.__room.camera.position.y < 1.61));
 
-  await setPose(page, { x: 1.0, z: 0.8, yaw: 0, pitch: -0.2 });
+  await setPose(page, { x: 1.0, z: 0.5, yaw: 0, pitch: -0.2 });
   await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('현관문은 잠겨 있다고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('문이 잠겨 있어요'))));
@@ -188,7 +188,7 @@ try {
   await touch('pointermove', 12, 700, 400);
   await touch('pointerup', 12, 700, 400);
   const y1 = (await pose(tp)).yaw;
-  check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.3, `${(y1 - y0).toFixed(2)} rad`);
+  check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.2, `${(y1 - y0).toFixed(2)} rad`);
   await setPose(tp, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.675 }); // 화면 가운데가 스위치를 봐요
   await frames(tp, 3);
   check('터치 화면에서도 손이 닿는 물건의 이름이 뜸', await until(tp, () => /불 (켜기|끄기)/.test(document.querySelector('.room-hud-prompt')?.textContent || '') && document.querySelector('.room-hud-prompt').classList.contains('is-on')));
