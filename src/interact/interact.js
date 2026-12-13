@@ -4,7 +4,7 @@
 //
 // 손이 닿는 거리는 서 있는 자리에서 닿은 곳까지 바닥을 따라 잰 거리예요(높이는 빼요. 문 아래쪽을 눌러도
 // 팔은 편한 높이로 뻗으니까요). 실제처럼 가까이 가야 쓸 수 있어요(사용자가 정함, src/layout.js의 PLAYER.reach).
-// 멀리서 누르면 쓰이지 않고, 가까이 가라고 짧게 알려 줘요.
+// 멀리서 누르면 아무 일도 일어나지 않아요(알리는 글도 띄우지 않아요. 사용자가 정함, 2026-12-13).
 //
 //   const remove = ctx.interact.add(object3d, { id, label, onUse, reach });
 //     label  이름표. 문자열이거나 문자열을 돌려주는 함수예요(상태에 따라 '문 열기' / '문 닫기').
@@ -21,8 +21,6 @@
 import { Raycaster, Vector2 } from 'three';
 
 const LOOK_FAR = 6; // 이 거리(미터) 안의 물건까지는 '멀어서 안 닿는다'고 알아봐요
-const HINT_EVERY_MS = 2500; // 가까이 가라는 말을 너무 자주 띄우지 않아요
-const TOO_FAR = '조금 더 가까이 가야 손이 닿아요';
 
 export function createInteract(ctx) {
   const DEFAULT_REACH = ctx.layout?.PLAYER?.reach ?? 0.9;
@@ -31,7 +29,6 @@ export function createInteract(ctx) {
   const raycaster = new Raycaster();
   const ndc = new Vector2();
   const hits = [];
-  let lastHint = -Infinity;
 
   /** 보이는 물체만 따라 내려가며 광선과 만나는 곳을 hits에 모아요. */
   function collect(object) {
@@ -125,15 +122,7 @@ export function createInteract(ctx) {
   function use(found) {
     if (!found) return false;
     const { entry, target, point, distance } = found;
-    if (!found.reachable) {
-      // 물건은 맞는데 멀어요. 쓰지 않고, 가까이 가라고 가끔 알려 줘요.
-      const now = performance.now();
-      if (now - lastHint > HINT_EVERY_MS) {
-        lastHint = now;
-        ctx.hud?.toast?.(TOO_FAR, 1600);
-      }
-      return false;
-    }
+    if (!found.reachable) return false; // 물건은 맞는데 멀어요
     entry.onUse?.({ id: entry.id, object: target, point, distance });
     return true;
   }

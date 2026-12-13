@@ -76,8 +76,7 @@ try {
   await page.keyboard.press('KeyE');
   await sleep(300);
   check('멀리서는 스위치가 눌리지 않음', (await state(page, 'light.desk-ceiling.on')) === before);
-  check('가까이 가라고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('가까이'))));
-  await setPose(page, { x: 1.66, z: 0.7, yaw: 0, pitch: -0.52 });
+  await setPose(page, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.7 });
   await sleep(300);
   await page.keyboard.press('KeyE');
   await sleep(300);
@@ -91,7 +90,7 @@ try {
   check('스탠드를 켜고 끔', (await state(page, 'light.desk-lamp.on')) === !lampBefore);
 
   // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
-  await setPose(page, { x: -1.4, z: 1.8, yaw: -Math.PI / 2, pitch: -0.25 });
+  await setPose(page, { x: -1.15, z: 1.8, yaw: -Math.PI / 2, pitch: -0.25 });
   await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('옷장 문이 열림', (await state(page, 'wardrobe.north.open')) === true);
@@ -124,7 +123,7 @@ try {
   check('다 내린 블라인드를 누르면 반쯤 올라감', (await blind()).target === 0.5 && (await blindAt(0.5)), JSON.stringify(await blind()));
 
   // 사이 문: 닫으면 막히고, 열면 지나가요.
-  await setPose(page, { x: -0.6, z: 3.0, yaw: Math.PI, pitch: -0.25 });
+  await setPose(page, { x: -0.6, z: 3.2, yaw: Math.PI, pitch: -0.25 });
   await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('사이 문을 닫음', await until(page, () => window.__room.state.get('door.between.t') === 0));
@@ -190,7 +189,7 @@ try {
   await touch('pointerup', 12, 700, 400);
   const y1 = (await pose(tp)).yaw;
   check('오른쪽을 끌어 둘러봄', Math.abs(y1 - y0) > 0.3, `${(y1 - y0).toFixed(2)} rad`);
-  await setPose(tp, { x: 1.66, z: 0.7, yaw: 0, pitch: -0.3 });
+  await setPose(tp, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.5 });
   await frames(tp, 3);
   const pt = await tp.evaluate(() => {
     const r = window.__room, v = r.camera.position.clone().set(1.66, 1.2, 0.004).project(r.camera);
