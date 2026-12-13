@@ -2,6 +2,10 @@
 import { Group } from 'three';
 import { box } from './util.js';
 
+// 켠 천장 등 판의 밝기. 1.6이면 아이패드에서 하얀 덩어리로 크게 번져서 낮췄어요(2026-12-13).
+// 화면에서 1을 넘으면 빛 번짐이 생기는데, 등을 켠 방의 노출(0.4~0.8)에서 1을 넘지 않는 값이에요.
+const CEILING_PANEL_GLOW = 1.15;
+
 export function create(ctx) {
   const L = ctx.layout;
   const H = L.CEILING_H;
@@ -13,7 +17,7 @@ export function create(ctx) {
     const s = def.size / 2;
     const material = ctx.materials.clone('ledDiffuser');
     box(group, def.x - s, def.x + s, H - 0.05, H - 0.001, def.z - s, def.z + s, material, { cast: false, r: 0.01, name: def.name });
-    const apply = (on) => { material.emissiveIntensity = on ? 1.6 : 0; };
+    const apply = (on) => { material.emissiveIntensity = on ? CEILING_PANEL_GLOW : 0; };
     apply(ctx.state.get(`light.${def.id}.on`));
     ctx.state.on(`light.${def.id}.on`, apply);
   }
