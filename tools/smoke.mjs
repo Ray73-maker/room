@@ -54,8 +54,17 @@ try {
   check('C로 수그림', await until(page, () => window.__room.camera.position.y < 1.05));
   await page.keyboard.press('KeyC');
   check('다시 일어섬', await until(page, () => window.__room.camera.position.y > 1.55));
+  // 꼭대기는 아주 잠깐이라, 느린 환경에서도 놓치지 않게 뛰는 동안 가장 높았던 눈높이를 매 프레임 적어 둬요.
+  await page.evaluate(() => {
+    window.__maxEyeY = 0;
+    const track = () => {
+      window.__maxEyeY = Math.max(window.__maxEyeY, window.__room.camera.position.y);
+      if (window.__maxEyeY <= 1.75) requestAnimationFrame(track);
+    };
+    requestAnimationFrame(track);
+  });
   await page.keyboard.press('Space');
-  check('스페이스로 뛰어오름', await until(page, () => window.__room.camera.position.y > 1.75, null, 5000));
+  check('스페이스로 뛰어오름', await until(page, () => window.__maxEyeY > 1.75, null, 5000));
   check('다시 내려옴', await until(page, () => window.__room.camera.position.y < 1.61));
 
   await setPose(page, { x: 1.0, z: 0.5, yaw: 0, pitch: -0.2 });
