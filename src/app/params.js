@@ -7,6 +7,7 @@
 //   q=low|mid|high     품질 단계                        dpr=N                화소 배율
 //   lights=on|off      조명 전부 켬/끔                  door=open|closed     사이 문
 //   blinds=open|half|closed  블라인드를 다 올림/반쯤/다 내림
+//   ao=0|1             구석 그늘 끔/켬 (없으면 기기에 맞춰 정해요)
 
 import { kstDate, kstParts } from '../sun.js';
 
@@ -131,6 +132,8 @@ export function parseParams(search = '', now = new Date()) {
     gi: q.get('gi') !== '0',
     // post=0이면 구석 그늘과 빛 번짐 같은 후처리를 꺼요.
     post: q.get('post') !== '0',
+    // ao=0이면 구석 그늘만 끄고, ao=1이면 켜요. 없으면(null) 기기에 맞춰 정해요(src/render/post.js).
+    ao: q.get('ao') === '0' ? false : q.get('ao') === '1' ? true : null,
     warnings,
   };
 }

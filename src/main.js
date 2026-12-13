@@ -121,7 +121,7 @@ function makeDebug(ctx) {
       `시각 ${formatClock(ctx.time.now(), true)} · 해 방위각 ${ctx.sun.azimuth.toFixed(1)}° 고도 ${ctx.sun.elevation.toFixed(1)}°`,
       `자리 x ${pose.x.toFixed(2)} z ${pose.z.toFixed(2)} · 방향 ${((pose.yaw * 180) / Math.PI).toFixed(0)}°`,
       `float 그리기 ${ext('EXT_color_buffer_float')} · half float 그리기 ${ext('EXT_color_buffer_half_float')} · float 부드럽게 ${ext('OES_texture_float_linear')}`,
-      `반사광 ${ctx.gi ? (ctx.gi.half ? '켬(half float)' : '켬') + ' · 측정점 ' + ctx.gi.probes + (ctx.gi.pending ? ' · 계산 중(남은 일 ' + ctx.gi.pending + ')' : '') : '끔'} · 후처리 ${ctx.post ? '켬' : '끔'} · 노출 ${ctx.renderer.toneMappingExposure.toFixed(2)}`,
+      `반사광 ${ctx.gi ? (ctx.gi.half ? '켬(half float)' : '켬') + ' · 측정점 ' + ctx.gi.probes + (ctx.gi.pending ? ' · 계산 중(남은 일 ' + ctx.gi.pending + ')' : '') : '끔'} · 후처리 ${ctx.post ? '켬' + (ctx.post.gtao ? '' : '(구석 그늘 끔)') : '끔'} · 노출 ${ctx.renderer.toneMappingExposure.toFixed(2)}`,
       `오류 ${window.__errors.length}건${window.__errors.length ? ': ' + window.__errors[window.__errors.length - 1] : ''}`,
     ].join('\n');
     shown++;
