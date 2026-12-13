@@ -9,6 +9,11 @@ import { Group, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, PlaneGeom
 import { box, wallMapper, wallsById } from './util.js';
 
 const FRAME = 0.06;
+const SASH = 0.04; // 미닫이 창짝 틀의 폭
+const SASH_OVERLAP = 0.05; // 두 짝이 가운데에서 겹치는 폭
+const GASKET = 0.004; // 유리 둘레 고무 패킹의 폭
+const CASING = 0.05; // 창 둘레 몰딩의 폭
+const LATCH_Y = 1.45; // 잠금쇠 높이(바닥에서). 반쯤 올린 블라인드 아래 막대보다 낮아요.
 const SLAT_PITCH = 0.0215; // 날개 사이 간격
 const SLAT_WIDTH = 0.025; // 날개 폭
 const SLAT_SAG = 0.0022; // 날개가 위로 볼록하게 휜 높이
@@ -54,11 +59,44 @@ export function create(ctx) {
     b(w.a0, w.a1, w.head - FRAME, w.head, 0.06, 0.17, frameMat);
     b(w.a0, w.a0 + FRAME, w.sill, w.head, 0.06, 0.17, frameMat);
     b(w.a1 - FRAME, w.a1, w.sill, w.head, 0.06, 0.17, frameMat);
-    b(mid - 0.035, mid + 0.035, w.sill + FRAME, w.head - FRAME, 0.07, 0.15, frameMat);
-    // 유리는 구석 그늘 계산에서 빼요(안 그러면 유리 전체가 그늘진 벽처럼 어두워져요).
-    b(w.a0 + FRAME, w.a1 - FRAME, w.sill + FRAME, w.head - FRAME, 0.105, 0.11, ctx.materials.get('glass'), { cast: false, recv: false }).userData.noAO = true;
+    // 미닫이 두 짝: 방 쪽 레일의 짝과 바깥 레일의 짝이 가운데에서 겹쳐요(사용자가 정한 흰 샷시 미닫이창).
+    const v0 = w.sill + FRAME, v1 = w.head - FRAME;
+    const sash = (u0, u1, n0, n1) => {
+      b(u0, u1, v0, v0 + SASH, n0, n1, frameMat);
+      b(u0, u1, v1 - SASH, v1, n0, n1, frameMat);
+      b(u0, u0 + SASH, v0 + SASH, v1 - SASH, n0, n1, frameMat);
+      b(u1 - SASH, u1, v0 + SASH, v1 - SASH, n0, n1, frameMat);
+      const g = (n0 + n1) / 2;
+      // 유리는 구석 그늘 계산에서 빼요(안 그러면 유리 전체가 그늘진 벽처럼 어두워져요).
+      b(u0 + SASH, u1 - SASH, v0 + SASH, v1 - SASH, g - 0.002, g + 0.002, ctx.materials.get('glass'), { cast: false, recv: false }).userData.noAO = true;
+      // 유리 둘레의 고무 패킹(방 쪽)
+      const gm = ctx.materials.get('gasket'), p0 = g - 0.006, p1 = g - 0.002, o = { cast: false };
+      b(u0 + SASH, u1 - SASH, v0 + SASH, v0 + SASH + GASKET, p0, p1, gm, o);
+      b(u0 + SASH, u1 - SASH, v1 - SASH - GASKET, v1 - SASH, p0, p1, gm, o);
+      b(u0 + SASH, u0 + SASH + GASKET, v0 + SASH + GASKET, v1 - SASH - GASKET, p0, p1, gm, o);
+      b(u1 - SASH - GASKET, u1 - SASH, v0 + SASH + GASKET, v1 - SASH - GASKET, p0, p1, gm, o);
+    };
+    const meet = mid + SASH_OVERLAP / 2;
+    sash(w.a0 + FRAME, meet, 0.07, 0.105); // 방 쪽 짝
+    sash(mid - SASH_OVERLAP / 2, w.a1 - FRAME, 0.115, 0.15); // 바깥 짝
+    // 잠금쇠: 방 쪽 짝이 맞물리는 틀에 붙은 받침과 반달 손잡이
+    const latch = ctx.materials.get('latch'), ly = Math.min(LATCH_Y, (v0 + v1) / 2);
+    b(meet - SASH + 0.004, meet - 0.004, ly - 0.02, ly + 0.02, 0.058, 0.07, latch, { cast: false, r: 0.003 });
+    b(meet - SASH - 0.012, meet - SASH + 0.016, ly - 0.007, ly + 0.007, 0.05, 0.058, latch, { cast: false, r: 0.004 });
+    // 방충망: 바깥 레일 너머, 방 쪽 짝 자리를 덮어요(사용자가 고름, 2026-12-13).
+    const screen = b(w.a0 + FRAME, meet, v0, v1, 0.156, 0.158, ctx.materials.get('insectScreen'), { cast: false, recv: false, name: `${w.name} 방충망` });
+    screen.userData.noAO = true;
+    b(w.a0 + FRAME, meet, v0, v0 + 0.015, 0.152, 0.162, frameMat, { cast: false });
+    b(w.a0 + FRAME, meet, v1 - 0.015, v1, 0.152, 0.162, frameMat, { cast: false });
+    b(meet - 0.015, meet, v0 + 0.015, v1 - 0.015, 0.152, 0.162, frameMat, { cast: false });
     // 창턱 판은 창 아래 벽 윗면보다 2 mm 높여서, 두 면이 같은 높이에서 겹쳐 깜빡이지 않게 해요.
-    b(w.a0 - 0.03, w.a1 + 0.03, w.sill - 0.03, w.sill + 0.002, -0.05, 0.06, frameMat);
+    // 양옆으로 6 cm 나와서 창 둘레 몰딩의 아래 끝이 창턱 위에 얹혀요.
+    b(w.a0 - 0.06, w.a1 + 0.06, w.sill - 0.03, w.sill + 0.002, -0.05, 0.06, frameMat);
+    // 창 둘레 몰딩(위와 양옆). 얇은 윗면에서 구석 그늘 계산이 흔들리지 않게 그 계산에서 빼요.
+    const casing = ctx.materials.get('moulding'), co = { cast: false };
+    b(w.a0 - CASING, w.a1 + CASING, w.head, w.head + CASING, -0.01, 0, casing, co).userData.noAO = true;
+    b(w.a0 - CASING, w.a0, w.sill + 0.002, w.head, -0.01, 0, casing, co).userData.noAO = true;
+    b(w.a1, w.a1 + CASING, w.sill + 0.002, w.head, -0.01, 0, casing, co).userData.noAO = true;
     if (!w.blind) continue;
 
     // ── 블라인드
@@ -88,6 +126,24 @@ export function create(ctx) {
     const tiltSign = alongX ? w.facing[2] : -w.facing[0];
     group.add(slats);
 
+    // 사다리 줄: 날개 앞뒤 가장자리를 잡아 주는 가는 세로 줄(창 폭의 1/6, 1/2, 5/6 자리).
+    const ladderMat = ctx.materials.get('blindSlat');
+    const span = w.a1 - w.a0 - 0.024;
+    const ladders = [];
+    for (const f of [1 / 6, 1 / 2, 5 / 6]) {
+      const u = w.a0 + 0.012 + span * f;
+      for (const side of [-1, 1]) {
+        const mesh = b(u - 0.001, u + 0.001, 0, 1, 0.02, 0.022, ladderMat, { cast: false, moving: true });
+        ladders.push({ mesh, u, side });
+      }
+    }
+    const slatMid = (0.008 + 0.033) / 2;
+    // 당김 줄(오른쪽 끝)과 날개 각도를 돌리는 조절봉(왼쪽 끝). 누르는 판보다 창 쪽에 둬서 누르는 데 걸리지 않아요.
+    const cordU = w.a1 - 0.03, wandU = w.a0 + 0.03;
+    b(cordU - 0.001, cordU + 0.001, w.sill + 0.3, w.head - 0.03, 0.001, 0.003, ladderMat, { cast: false });
+    b(cordU - 0.005, cordU + 0.005, w.sill + 0.27, w.sill + 0.3, -0.003, 0.007, ctx.materials.get('plasticWhite'), { cast: false, r: 0.004 });
+    b(wandU - 0.003, wandU + 0.003, w.head - 0.03 - 0.7, w.head - 0.03, 0.001, 0.007, ctx.materials.get('plasticWhite'), { cast: false, r: 0.0025 });
+
     let now = limit(ctx.state.get(keyTarget) ?? w.blind.raised);
     const place = () => {
       const n = hanging(now);
@@ -105,6 +161,15 @@ export function create(ctx) {
       }
       slats.count = n;
       slats.visible = n > 0;
+      // 사다리 줄은 위 막대 밑에서 아래 막대 위까지 이어지고, 날개가 기운 만큼 앞뒤 간격이 좁아져요.
+      const ladderTop = w.head - 0.03, ladderBottom = stack.position.y + stackH / 2;
+      const reach = (SLAT_WIDTH / 2) * Math.cos(dummy.rotation.x);
+      for (const l of ladders) {
+        const [lx0, lx1, , , lz0, lz1] = m(l.u, l.u, 0, 1, slatMid + l.side * reach, slatMid + l.side * reach);
+        l.mesh.visible = n > 0 && ladderTop > ladderBottom;
+        l.mesh.scale.y = Math.max(0.001, ladderTop - ladderBottom);
+        l.mesh.position.set((lx0 + lx1) / 2, (ladderTop + ladderBottom) / 2, (lz0 + lz1) / 2);
+      }
       slats.instanceMatrix.needsUpdate = true;
       slats.boundingSphere = null; // 다음에 쓸 때 다시 계산돼요
       slats.boundingBox = null;

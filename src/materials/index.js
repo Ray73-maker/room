@@ -60,6 +60,9 @@ const DEFINITIONS = {
   // 전등 확산판: emissiveIntensity가 곧 휘도예요(장면 단위 1 = 1000 cd/m²). 꺼진 상태로 시작해요.
   ledDiffuser: { color: 0xf4f4f2, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 },
   lampFrame: { color: 0xdedcd6, roughness: 0.45 }, // 천장 등의 빛나지 않는 테
+  gasket: { color: 0x55585c, roughness: 0.8 }, // 창유리 둘레의 고무 패킹
+  latch: { color: 0xc9c9c5, roughness: 0.32, metalness: 0.3 }, // 창 잠금쇠
+  insectScreen: { color: 0x2a2c2e, roughness: 0.9, transparent: true, opacity: 0.3, depthWrite: false, side: DoubleSide }, // 방충망
   switchPlate: { color: 0xf3f3f0, roughness: 0.38 },
   // 스위치의 위치 표시등: 등이 꺼져 있을 때만 은은하게 켜져서 어두운 방에서 스위치를 찾게 해 줘요.
   switchLed: { color: 0x3a2a1c, roughness: 0.5, emissive: 0xff9a4a, emissiveIntensity: 0 },
