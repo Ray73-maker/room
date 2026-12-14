@@ -12,12 +12,14 @@ const at = (lat, lon) => {
   return model.sample(p.x, p.z);
 };
 
-test('방은 여의도 모래섬의 땅 위에 있고, 둘레에 한강과 샛강이 흘러요', () => {
+test('방 자리(한남동)는 땅이고, 남쪽에 한강이 흐르고, 북쪽 뒤로 남산과 매봉산이 솟아요', () => {
   const here = model.sample(0, 0);
   assert.equal(here.water, 0);
   assert.ok(here.h > layout.OUTSIDE.waterLevel + 2, `방 아래 땅 높이 ${here.h}`);
-  assert.equal(at(37.54, 126.92).water, 1, '북쪽 한강');
-  assert.equal(at(37.519, 126.925).water, 1, '남쪽 샛강');
+  assert.equal(at(37.524, 127.01).water, 1, '남쪽 한강');
+  assert.equal(at(37.537, 126.92).water, 1, '서쪽 멀리 여의도 북쪽 한강');
+  assert.ok(at(37.5512, 126.9882).h > 200, '남산');
+  assert.ok(at(37.548, 127.016).h > 120, '매봉산');
 });
 
 test('큰 산은 실제 높이 언저리로 솟아요', () => {

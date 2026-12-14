@@ -5,8 +5,8 @@
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 
-/** 방의 위치: 사용자가 지도에서 고른 자리(여의도 남쪽 가장자리, 2026-12-14). 공개 저장소라 소수 둘째 자리까지만 적어요. */
-export const SITE = Object.freeze({ lat: 37.53, lon: 126.92, tzHours: 9 });
+/** 방의 위치: 한남동 한강 가(2026-12-14, 사용자가 맡겨서 고름: 남산을 등지고 한강을 남쪽으로 마주하는 자리). 공개 저장소라 소수 둘째 자리까지만 적어요. */
+export const SITE = Object.freeze({ lat: 37.54, lon: 127.01, tzHours: 9 });
 
 /** 처음 인수인계 문서의 해 위치 검산값을 낸 자리(서울대학교 관악캠퍼스) */
 export const CHECK_SITE = Object.freeze({ lat: 37.46, lon: 126.95 });

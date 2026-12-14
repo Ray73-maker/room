@@ -9,7 +9,7 @@ test('보내는 값은 방 자리 좌표(소수 둘째 자리)뿐이에요', () 
   assert.equal(url.host, 'api.open-meteo.com');
   assert.equal(url.searchParams.get('latitude'), '37.53');
   assert.equal(url.searchParams.get('longitude'), '126.92');
-  assert.equal(weatherUrl(SITE), weatherUrl({ lat: 37.53, lon: 126.92 }));
+  assert.equal(weatherUrl(SITE), weatherUrl({ lat: 37.54, lon: 127.01 }));
 });
 
 const DATA = {
