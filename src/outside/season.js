@@ -4,15 +4,15 @@ import { Color } from 'three';
 
 // [한 해의 날, { 풀밭, 갈대·모래톱, 활엽수 숲, 소나무, 모래, 바위, 물 }]
 const KEYS = [
-  [15, { grass: '#9d916c', reed: '#aa9b74', decid: '#6f6457', pine: '#37452f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
-  [75, { grass: '#9a8f66', reed: '#a8987a', decid: '#6d6152', pine: '#3a4a31', sand: '#c4b797', rock: '#a29e95', water: '#4f5e62' }],
+  [15, { grass: '#9d916c', reed: '#9f8e68', decid: '#6f6457', pine: '#37452f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
+  [75, { grass: '#9a8f66', reed: '#9d8c6a', decid: '#6d6152', pine: '#3a4a31', sand: '#c4b797', rock: '#a29e95', water: '#4f5e62' }],
   [105, { grass: '#8fa45c', reed: '#a7a87a', decid: '#93a466', pine: '#3e5233', sand: '#c4b797', rock: '#a29e95', water: '#4d6063' }],
   [135, { grass: '#6f9a45', reed: '#86a05c', decid: '#5f8a3e', pine: '#3a5230', sand: '#c2b593', rock: '#9f9b92', water: '#4a5e60' }],
   [200, { grass: '#5f8a3a', reed: '#6f9248', decid: '#3f6a2f', pine: '#344a2c', sand: '#c2b593', rock: '#9f9b92', water: '#4b5f5c' }],
   [260, { grass: '#79904a', reed: '#93995c', decid: '#4f7134', pine: '#354b2d', sand: '#c2b593', rock: '#9f9b92', water: '#4b5d5e' }],
   [292, { grass: '#ad9a5c', reed: '#c2ad78', decid: '#a5713a', pine: '#3a4c2f', sand: '#c4b797', rock: '#a29e95', water: '#4b5a5f' }],
-  [318, { grass: '#a49470', reed: '#ae9d78', decid: '#87674a', pine: '#384a2f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
-  [345, { grass: '#9e926d', reed: '#ab9c76', decid: '#716558', pine: '#37452f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
+  [318, { grass: '#a49470', reed: '#a2906c', decid: '#87674a', pine: '#384a2f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
+  [345, { grass: '#9e926d', reed: '#a08f6a', decid: '#716558', pine: '#37452f', sand: '#c4b797', rock: '#a29e95', water: '#4c5a60' }],
 ];
 const NAMES = Object.keys(KEYS[0][1]);
 const LINEAR = KEYS.map(([day, set]) => [day, Object.fromEntries(NAMES.map((k) => [k, new Color(set[k])]))]);

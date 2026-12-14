@@ -113,7 +113,7 @@ export function create(ctx) {
       {
         t.copy(pal.decid).lerp(pal.pine, pineA[i]);
         c.copy(pal.grass).lerp(t, forest);
-        c.lerp(pal.reed, sand * 0.7);
+        c.lerp(pal.reed, sand * 0.6);
         c.lerp(pal.sand, beach * 0.85 * (1 - forest));
         c.lerp(pal.rock, rock);
         c.multiplyScalar(0.86 + 0.28 * mottle);

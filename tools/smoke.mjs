@@ -156,7 +156,9 @@ try {
   }
 
   await setPose(page, { x: 1.0, z: 0.5, yaw: 0, pitch: -0.2 });
-  await frames(page, 3);
+  // 일어서는 움직임이 끝나 눈높이가 제자리에 올 때까지 기다려요(느린 환경에서는 여러 장이 걸려요).
+  await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);
+  await frames(page, 6);
   await page.keyboard.press('KeyE');
   check('현관문은 잠겨 있다고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('문이 잠겨 있어요'))));
   check('현관문은 닫힌 채', (await state(page, 'door.exit.open')) === false);
@@ -401,11 +403,15 @@ try {
   const np = await open(night, '?debug=1&t=21:00&lights=on&post=0');
   const exposureAt = async (p) => {
     await setPose(np, p);
-    let last = 0;
-    for (let i = 0; i < 20; i++) {
+    // 화면이 느리면 둘레 여섯 방향을 다 재는 데 여러 초가 걸려요. 그래서 시간과 함께 그린 장수도 기다리고,
+    // 두 번 잇달아 거의 그대로일 때 자리 잡은 것으로 봐요.
+    let last = 0, calm = 0;
+    for (let i = 0; i < 30; i++) {
       await sleep(1000);
+      await frames(np, 8);
       const now = await np.evaluate(() => window.__room.renderer.toneMappingExposure);
-      if (last && Math.abs(now - last) / last < 0.01) return now;
+      calm = last && Math.abs(now - last) / last < 0.01 ? calm + 1 : 0;
+      if (calm >= 2) return now;
       last = now;
     }
     return last;
