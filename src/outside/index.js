@@ -1,7 +1,7 @@
 // 창밖 구역: 도시가 되기 전의 서울 땅(산, 강, 모래섬, 들판, 숲)과 방이 든 건물의 아래층이에요.
 // 방 안의 빛 계산(반사광, 누르기 광선)에는 끼지 않아요. 햇빛과 하늘빛은 직접 계산하는 가벼운 재질로 그려요(shading.js).
 // 먼 곳은 공기 때문에 지평선 하늘색으로 푸르스름하게 흐려지고, 하늘은 위로 갈수록 파래요.
-import { BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, Mesh, SphereGeometry } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, Mesh, SphereGeometry } from 'three';
 import { SITE, kstParts } from '../sun.js';
 import { createTerrainModel, polarGrid, curvatureDrop, fbm, shoreShift, shiftedModel } from './terrain.js';
 import { dayOfYear, seasonPalette } from './season.js';
@@ -9,6 +9,9 @@ import { createTrees } from './trees.js';
 import { createOutsideShading } from './shading.js';
 import { roadLines, createRoadMask } from './roads.js';
 import { createPier } from './pier.js';
+import { createStairwell } from './stairwell.js';
+import { createBuilding } from './building.js';
+import { FACADE_LAMPS } from './shading.js';
 
 /**
  * 방이 든 건물을 물가에 세워요: 정한 창(OUTSIDE.riverInFront.window) 바깥벽에서 물까지 gap(m)이 되게 땅을 옮겨요.
@@ -125,19 +128,41 @@ export function create(ctx) {
     geometry.getAttribute('color').needsUpdate = true;
   }
 
-  // ── 방이 든 건물의 아래층(땅까지 내려가는 벽)
-  const L = ctx.layout;
-  const D = L.ROOMS.desk, B = L.ROOMS.bed;
-  const wallMat = ctx.materials.get('exterior');
-  const under = (x0, x1, z0, z1) => {
-    const g = new BoxGeometry(x1 - x0, O.floorAboveGround + 0.5, z1 - z0);
-    const m = new Mesh(g, wallMat);
-    m.position.set((x0 + x1) / 2, groundY + (O.floorAboveGround + 0.5) / 2 - 0.52, (z0 + z1) / 2);
-    m.userData.static = true;
-    return m;
+  // ── 방이 든 건물(콘크리트와 나무, 사용자가 고른 참고 사진 4번)과 현관문 밖 계단실, 걸어 다니는 땅 높이(물에는 들어가지 못해요)
+  // 방 안 반사광 격자는 방 바닥 아래에 닿지 않아서, 건물 겉과 계단실은 바깥 물체처럼 해와 하늘빛, 등 불빛으로 그려요.
+  const terrainAt = (x, z) => {
+    const s = model.sample(x, z);
+    return groundY + (s.surface - siteH) - curvatureDrop(Math.hypot(x, z));
   };
-  group.add(under(-L.T_PART, D.x1 + L.T_EXT, -L.T_EXT, D.z1 + L.T_EXT));
-  group.add(under(B.x0 - L.T_EXT, -L.T_PART, -L.T_EXT, B.z1 + L.T_EXT));
+  const dryAt = (x, z) => model.sample(x, z).water < 0.5;
+  let stairwell = null;
+  try {
+    stairwell = createStairwell(ctx, { material: shading.facade, terrainAt: (x, z) => (dryAt(x, z) ? terrainAt(x, z) : NaN) });
+    group.add(stairwell.object3d);
+    ctx.collision?.setOutside?.({
+      terrain: terrainAt,
+      dry: (x, z) => Math.hypot(x, z) <= O.walkRadius && dryAt(x, z),
+      surfaces: stairwell.surfaces,
+      solids: [stairwell.solid],
+    });
+  } catch (e) {
+    console.warn('계단실을 만들지 못했어요:', e);
+  }
+  let building = null;
+  try {
+    building = createBuilding(ctx, { material: shading.facade });
+    group.add(building.object3d);
+  } catch (e) {
+    console.warn('건물 겉을 만들지 못했어요:', e);
+  }
+  {
+    const lamps = [...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS);
+    const u = shading.facade.uniforms;
+    lamps.forEach((l, i) => {
+      u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
+      u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
+    });
+  }
 
   // ── 가까운 나무
   let trees = null;
@@ -182,6 +207,7 @@ export function create(ctx) {
   function update(dt) {
     shading.update(ctx, dt);
     pier?.update(dt);
+    stairwell?.update(dt);
     sky.position.copy(ctx.camera.position);
     since += dt;
     if (since > 2) {

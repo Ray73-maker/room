@@ -160,13 +160,50 @@ try {
   await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);
   await frames(page, 6);
   await page.keyboard.press('KeyE');
-  check('현관문은 잠겨 있다고 알려 줌', await until(page, () => [...document.querySelectorAll('.room-hud-toast')].some((e) => e.textContent.includes('문이 잠겨 있어요'))));
-  check('현관문은 닫힌 채', (await state(page, 'door.exit.open')) === false);
+  // 현관문 잠금은 2026-12-14에 풀었어요. 문 밖은 벽으로 둘러싼 계단실이고, 층마다 두 번 꺾여 1층 출입문으로 나가요.
+  check('현관문이 열림', await until(page, () => window.__room.state.get('door.exit.open') === true, null, 8000));
+  // 문을 열면 반사광을 다시 계산해요. 시험 환경에서는 그동안 한 장에 몇 초씩 걸려서, 끝날 때까지 기다려요.
+  await until(page, () => (window.__room.gi?.pending ?? 0) === 0, null, 240000);
   await page.keyboard.down('KeyW');
-  await sleep(4000);
+  const wentOut = await until(page, () => window.__room.player.getPose().z < -0.6, null, 20000);
   await page.keyboard.up('KeyW');
   const pe = await pose(page);
-  check('현관문 밖으로 나가지 못함', pe.z > 0.15, `z=${pe.z.toFixed(2)}`);
+  check('현관문 밖 계단실로 나감', wentOut, `z=${pe.z.toFixed(2)}`);
+  const feetNow = () => page.evaluate(() => window.__room.player.feet);
+  // 맨 위 계단참 서쪽은 아래 계단이 내려다보이는 난간이라, 걸어서 넘어가지 못해요.
+  await setPose(page, { x: 0.7, z: -1.0, yaw: 0, pitch: 0 });
+  await page.keyboard.down('KeyW');
+  await sleep(2500);
+  await page.keyboard.up('KeyW');
+  check('계단참 난간 너머로 떨어지지 않음', (await feetNow()) > -0.1, `feet=${(await feetNow()).toFixed(2)}`);
+  // 동쪽 계단을 걸어 내려가 쉼참까지
+  await setPose(page, { x: 1.9, z: -1.1, yaw: 0, pitch: 0 });
+  await page.keyboard.down('KeyW');
+  const down = await until(page, () => window.__room.player.feet < -1.1, null, 45000);
+  await page.keyboard.up('KeyW');
+  check('계단을 걸어 내려감', down, `feet=${(await feetNow()).toFixed(2)}`);
+  // 1층 계단참에서 동쪽 출입문으로 나가면 문이 저절로 열리고 땅에 서요.
+  await setPose(page, { x: 1.6, z: -0.87, yaw: -Math.PI / 2, pitch: 0, feet: -5.32 });
+  await frames(page, 4);
+  check('1층 계단참에 섬', Math.abs((await feetNow()) + 5.32) < 0.05, `feet=${(await feetNow()).toFixed(2)}`);
+  await page.keyboard.down('KeyW');
+  const outDoor = await until(page, () => window.__room.player.getPose().x > 3.6, null, 45000);
+  await page.keyboard.up('KeyW');
+  await frames(page, 4);
+  const ground = await feetNow();
+  check('1층 출입문으로 나가 땅에 섬', outDoor && ground < -5.3 && ground > -6.2, `x=${(await pose(page)).x.toFixed(2)} feet=${ground.toFixed(2)}`);
+  // 1층에서 서쪽 계단을 걸어 올라가요.
+  await setPose(page, { x: 0.7, z: -1.0, yaw: 0, pitch: 0, feet: -5.32 });
+  await page.keyboard.down('KeyW');
+  const climbed = await until(page, () => window.__room.player.feet > -4.3, null, 45000);
+  await page.keyboard.up('KeyW');
+  check('계단을 걸어 올라감', climbed, `feet=${(await feetNow()).toFixed(2)}`);
+  // 열린 문짝은 경첩 쪽(서쪽) 벽에 붙어 있어요. 그쪽을 보고 눌러 닫아요.
+  await setPose(page, { x: 1.0, z: 0.5, yaw: Math.PI / 2, pitch: -0.2 });
+  await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);
+  await frames(page, 6);
+  await page.keyboard.press('KeyE');
+  check('현관문이 닫힘', await until(page, () => window.__room.state.get('door.exit.open') === false, null, 8000));
 
   // 손이 닿는 거리: 멀리서는 눌리지 않고, 가까이 가야 눌려요.
   const before = await state(page, 'light.desk-ceiling.on');
@@ -442,7 +479,12 @@ try {
   const lit = await around();
   check('밤에 등을 켠 방은 밝음', lit.mid > 0.1, show(lit));
   await lamps(false);
-  await sleep(3000); // 등이 꺼지고 둘레를 한 바퀴 다시 잴 시간
+  // 등이 꺼지고 둘레를 한 바퀴 다시 잴 때까지 기다려요(실제 기기에서는 곧바로지만, 시험 환경은 초당 3장쯤이라 느려요).
+  await until(np, () => {
+    const c = window.__room;
+    const s = Float32Array.from(c.exposure.samples).sort();
+    return s[Math.floor(s.length * 0.8)] * c.renderer.toneMappingExposure < 0.02;
+  }, null, 12000);
   const justOff = await around();
   check('불을 끄면 바로 어두워짐', justOff.high < 0.02, show(justOff));
   await np.evaluate(() => window.__room.gi.finish());

@@ -80,6 +80,7 @@ test('시작 자리는 비어 있고, 막힌 자리에서 출발해도 첫걸음
   assert.ok(col.isFree(PLAYER.start.x, PLAYER.start.z, R));
   // 화면 찍는 자리는 책상 위처럼 서 있을 수 없는 곳일 수도 있어요. 거기서 걷기 시작해도 괜찮아야 해요.
   for (const spot of layout.CAPTURE_SPOTS) {
+    if (spot.outside) continue; // 건물 밖·계단실 자리
     const [x, , z] = spot.pos;
     const p = col.move(x, z, x + 0.01, z, R);
     assert.ok(col.isFree(p.x, p.z, R) && insideBuilding(p), `${spot.id}: (${p.x}, ${p.z})`);
@@ -189,8 +190,9 @@ test('나가는 문: 닫힌 문짝이 있으면 못 나가요', () => {
   const open = createCollision(layout, { guardLocked: false });
   assert.ok(walk(open, from, [0, -1], 4).z < -T_EXT - 1);
 
-  // 기본값: 잠긴 문은 문짝이 등록되지 않았어도 건물 밖으로 못 나가요.
-  const guarded = createCollision(layout);
+  // 잠긴 바깥문은 문짝이 등록되지 않았어도 건물 밖으로 못 나가요(지금 현관문은 풀려 있어서, 잠근 사본으로 시험해요).
+  const lockedLayout = { ...layout, DOORS: layout.DOORS.map((d) => (d.id === 'exit' ? { ...d, locked: true } : d)) };
+  const guarded = createCollision(lockedLayout);
   for (const dt of [1 / 60, 0.25]) {
     const p = walk(guarded, from, [0, -1], 4, dt);
     assert.ok(p.z > -T_EXT && insideBuilding(p), `막음판 dt=${dt}: z=${p.z}`);
@@ -420,4 +422,34 @@ test('침대: 바닥에서는 막히고, 뛰어서 발이 올라가 있으면 �
   // 책상(0.73 m)은 점프로 닿지 않아요(발 0.4 + 0.3 = 0.7).
   const desk = layout.FURNITURE.desk;
   assert.equal(c.groundAt((desk.x0 + desk.x1) / 2, (desk.z0 + desk.z1) / 2, 0.7), 0);
+});
+
+test('건물 밖: 땅과 계단실 바닥에 서고, 물에는 못 들어가요', () => {
+  const col = createCollision(layout);
+  assert.equal(col.inside(1, 1), true);
+  assert.equal(col.inside(1, -1), false);
+  // 바깥 땅을 받기 전에는 건물 밖에 설 수 없어요.
+  assert.equal(col.canStand(1, -1), false);
+  assert.equal(col.groundAt(1, 1), 0);
+  // 땅은 -5.5, z < -40은 물. 계단실(x 0~2, z -6~-0.2) 안은 땅 대신 층마다 바닥판이 있어요.
+  col.setOutside({
+    terrain: () => -5.5,
+    dry: (x, z) => z > -40,
+    surfaces: [
+      { x0: 0, x1: 2, z0: -2, z1: -0.2, y: 0 }, // 3층 계단참
+      { x0: 0, x1: 2, z0: -2, z1: -0.2, y: -2.66 }, // 2층 계단참(같은 자리, 아래층)
+      { x0: 0, x1: 1, z0: -6, z1: -2, h: (x, z) => -2.66 * ((-2 - z) / 4) }, // 비탈(계단)
+    ],
+    solids: [{ x0: 0, x1: 2, z0: -6, z1: -0.2 }],
+  });
+  assert.equal(col.canStand(5, -1), true);
+  assert.equal(col.canStand(5, -50), false, '물');
+  assert.ok(close(col.groundAt(5, -2, 0), -5.5), '땅');
+  // 겹친 층: 발 높이 아래에서 가장 높은 바닥을 골라요.
+  assert.ok(close(col.groundAt(1, -1, 0.06), 0), '3층 계단참');
+  assert.ok(close(col.groundAt(1, -1, -2.6), -2.66), '2층 계단참');
+  assert.equal(col.groundAt(1, -1, -3), -Infinity, '계단실 안에서는 땅이 아니라 바닥판만 디뎌요');
+  assert.ok(close(col.groundAt(0.5, -4, 0.06), -1.33), '계단 중간');
+  assert.equal(col.groundAt(1.5, -4, 0.06), -Infinity, '바닥판이 없는 곳(난간 너머)');
+  assert.equal(col.groundAt(1, 1), 0, '건물 안은 늘 방 바닥');
 });

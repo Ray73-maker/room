@@ -113,8 +113,16 @@ export function create(ctx) {
   // 천장과 지붕(햇빛이 창으로만 들어오게 막아요), 바닥 아래 판
   const xs = L.WALLS.flatMap((w) => [w.x0, w.x1]), zs = L.WALLS.flatMap((w) => [w.z0, w.z1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
-  box(group, x0, x1, H, H + L.T_SLAB, z0, z1, ctx.materials.get('ceiling'), { name: '천장' });
-  box(group, x0, x1, -L.T_SLAB, -0.002, z0, z1, wallMat, { name: '바닥 아래 판', recv: false });
+  // 건물 모양(ㄱ자)대로 깔아요. 네모로 깔면 침대 방만 남쪽으로 더 나온 자리에서 판이 처마처럼 튀어나와 보여요.
+  const D = L.ROOMS.desk, Bd = L.ROOMS.bed;
+  const zStep = D.z1 + L.T_EXT, xStep = Bd.x1 + L.T_EXT;
+  const parts = Bd.z1 > D.z1 && Bd.x1 < D.x0 + 1e-6
+    ? [[x0, x1, z0, zStep], [x0, xStep, zStep, z1]]
+    : [[x0, x1, z0, z1]];
+  for (const [a0, a1, b0, b1] of parts) {
+    box(group, a0, a1, H, H + L.T_SLAB, b0, b1, ctx.materials.get('ceiling'), { name: '천장' });
+    box(group, a0, a1, -L.T_SLAB, -0.002, b0, b1, wallMat, { name: '바닥 아래 판', recv: false });
+  }
 
   return { object3d: group };
 }

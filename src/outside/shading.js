@@ -217,6 +217,105 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// 건물 겉과 계단실(2026-12-14): 노출 콘크리트, 나무 살·처마 밑면, 짙은 쇠, 유리, 등, 계단실 벽·바닥.
+// 방 안 반사광 격자는 방 밖에 닿지 않아서, 바깥 물체처럼 해와 하늘빛에 등빛을 더해 그려요.
+// aMat.x: 재질(0 콘크리트, 1 나무, 2 짙은 쇠, 3 유리, 4 등, 5 계단실 벽, 6 계단실 바닥), aMat.y: 1이면 계단실 안
+export const FACADE_LAMPS = 12;
+const FACADE_VERT = /* glsl */ `
+#include <common>
+attribute vec2 aMat;
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec2 vMat;
+void main() {
+  vColor = color;
+  vMat = aMat;
+  vN = normalize(mat3(modelMatrix) * normal);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+const FACADE_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+#define LAMPS ${FACADE_LAMPS}
+uniform vec4 uLampPos[LAMPS]; // 자리와 닿는 거리(w가 0이면 없는 등)
+uniform vec4 uLampCol[LAMPS]; // 빛깔·세기, w가 1이면 계단실 안 등
+uniform float uLampOn; // 등이 켜진 정도(해가 지면 1)
+uniform float uGlow; // 아래층 창에 불이 켜진 정도
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec2 vMat;
+
+vec3 lamps(vec3 n, bool inside) {
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < LAMPS; i++) {
+    vec4 p = uLampPos[i];
+    vec4 c = uLampCol[i];
+    if (p.w <= 0.0 || (c.w > 0.5) != inside) continue;
+    vec3 d = p.xyz - vWorld;
+    float r = length(d);
+    float fall = clamp(1.0 - r / p.w, 0.0, 1.0);
+    sum += c.rgb * fall * fall * (0.2 + 0.8 * max(dot(n, d / max(r, 1e-3)), 0.0)) / (1.0 + r * r); // 등 바로 옆이 하얗게 넘치지 않게 부드럽게 줄어요
+  }
+  return sum * uLampOn;
+}
+
+void main() {
+  vec3 n = normalize(vN);
+  float m = floor(vMat.x + 0.5);
+  bool inside = vMat.y > 0.5;
+  // 면 위 좌표: 벽은 (가로, 높이), 바닥·천장은 (x, z)
+  bool horiz = abs(n.y) > 0.6;
+  vec2 uv = horiz ? vWorld.xz : vec2(abs(n.x) > 0.6 ? vWorld.z : vWorld.x, vWorld.y);
+  vec3 base = vColor;
+  vec3 V = normalize(vWorld - cameraPosition);
+  float dist = length(vWorld - cameraPosition);
+  // 계단실 안은 창으로 드는 하늘빛만 조금 받아요(해는 바로 들지 않아요).
+  vec3 light = inside ? uAmb * (0.15 + 0.05 * n.y) * RECIPROCAL_PI : lightAt(n);
+  light += lamps(n, inside);
+  vec3 col;
+  if (m == 0.0) {
+    // 노출 콘크리트: 거푸집 판 이음매(1.8 × 0.9 m), 폼타이 구멍, 얼룩
+    vec2 f = fract(uv / vec2(1.8, 0.9));
+    float e = min(min(f.x, 1.0 - f.x) * 1.8, min(f.y, 1.0 - f.y) * 0.9);
+    float seam = 1.0 - 0.2 * (1.0 - smoothstep(0.004, 0.012, e));
+    vec2 t = fract(uv / 0.45) * 0.45 - 0.225;
+    float hole = horiz ? 1.0 : 1.0 - 0.45 * (1.0 - smoothstep(0.011, 0.017, length(t)));
+    float mottle = 0.9 + 0.12 * vnoise(uv * 1.3) + 0.06 * vnoise(uv * 7.0) - 0.07 * vnoise(vec2(uv.x * 3.0, uv.y * 0.25));
+    col = base * seam * hole * mottle * light;
+  } else if (m == 1.0) {
+    // 나무: 판마다 색이 조금씩 다르고, 길이 방향으로 결이 나 있어요.
+    float a = horiz ? vWorld.x : uv.x;
+    float along = horiz ? vWorld.z : uv.y;
+    float board = hash12(vec2(floor(a / 0.12), floor(along / 2.4)));
+    float grain = vnoise(vec2(a * 60.0, along * 1.4));
+    col = base * (0.8 + 0.25 * board + 0.18 * (grain - 0.5)) * light;
+  } else if (m == 3.0) {
+    // 유리: 하늘이 비치고, 안쪽에 불이 켜지면 따뜻하게 보여요.
+    vec3 R = reflect(V, n);
+    vec3 sky = R.y > 0.0 ? mix(uHorizon, uZenith, clamp(R.y * 1.6, 0.0, 1.0)) : mix(uHorizon * 0.55, uAmb * 0.1, clamp(-R.y * 3.0, 0.0, 1.0)); // 아래로는 땅빛
+    float fr = 0.06 + 0.94 * pow(1.0 - max(dot(-V, n), 0.0), 5.0);
+    float lit = inside ? uLampOn : uGlow * step(0.4, hash12(floor(vec2(uv.x / 1.3, vWorld.y / 2.6)) + n.xz * 7.0));
+    vec3 inner = base * uAmb * 0.12 + vec3(1.0, 0.66, 0.36) * 0.3 * lit * (0.6 + 0.4 * vnoise(uv * 1.3)); // 낮에는 어스름한 안쪽, 밤에는 불 켜진 방(고르지 않게)
+    col = mix(inner, sky, clamp(0.18 + 0.82 * fr, 0.0, 1.0) * (1.0 - 0.6 * lit));
+  } else if (m == 4.0) {
+    col = base * (0.2 * light + vec3(2.6, 2.0, 1.3) * uLampOn);
+  } else if (m == 6.0) {
+    col = base * (0.93 + 0.07 * vnoise(uv * 23.0) + 0.05 * (hash12(floor(uv * 90.0)) - 0.5)) * light;
+  } else if (m == 5.0) {
+    col = base * (0.97 + 0.03 * vnoise(uv * 3.0)) * light;
+  } else {
+    col = base * light;
+  }
+  gl_FragColor = vec4(aerial(col, dist), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 // 잎·잔가지·솔잎·버들가지 판: 그림 묶음(코드로 그림)에서 모양을 오려 내고, 철에 따라 색과 잎의 양이 바뀌어요.
 const CARD_VERT = /* glsl */ `
 #include <common>
@@ -479,6 +578,12 @@ export function createOutsideShading(hazeDist) {
     uRoadColor: { value: new Color('#8d7859') }, // 마른 흙
   }, { vertexColors: true });
   const bark = make(BARK_VERT, BARK_FRAG, {}, { vertexColors: true });
+  const facade = make(FACADE_VERT, FACADE_FRAG, {
+    uLampPos: { value: Array.from({ length: FACADE_LAMPS }, () => new Vector4()) },
+    uLampCol: { value: Array.from({ length: FACADE_LAMPS }, () => new Vector4()) },
+    uLampOn: { value: 0 },
+    uGlow: { value: 0 },
+  }, { vertexColors: true });
   const card = make(CARD_VERT, CARD_FRAG, {
     uAtlas: { value: null },
     uTwigColor: { value: new Color() },
@@ -514,6 +619,9 @@ export function createOutsideShading(hazeDist) {
     su.uSunDisc.value.copy(s.color).multiplyScalar(40 * sunUp);
     // 별: 해가 지평선 아래 4°부터 보이기 시작해 14°에서 가장 많이 보여요. 밝은 달이 떠 있으면 흐린 별이 덜 보여요.
     const night = Math.min(1, Math.max(0, (-4 - el) / 10));
+    // 건물 등: 해가 3° 아래로 내려가면 켜지기 시작해 지평선 아래 2°에서 다 켜져요. 아래층 창은 조금 늦게 하나둘 켜져요.
+    facade.uniforms.uLampOn.value = Math.min(1, Math.max(0, (3 - el) / 5));
+    facade.uniforms.uGlow.value = Math.min(1, Math.max(0, (1 - el) / 6));
     const t = now.getTime();
     if (Math.abs(t - moonAt) > 5000) {
       moonAt = t;
@@ -550,5 +658,5 @@ export function createOutsideShading(hazeDist) {
       wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
     }
   }
-  return { terrain, bark, card, sky, uniforms: u, update };
+  return { terrain, bark, card, sky, facade, uniforms: u, update };
 }

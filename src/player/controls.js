@@ -67,6 +67,13 @@ export function createPlayer(ctx) {
   const onGround = () => feet <= ground + 1e-4 && feetV <= 0;
   // 서서 걸을 때 그냥 넘는 턱 높이와, 공중에서 무릎을 끌어올려 올라서는 높이
   const STEP_UP = 0.06, CLIMB = 0.3;
+  const SNAP_DOWN = 0.25; // 이보다 낮게 꺼진 곳은 걸어 내려가고(계단·비탈), 더 높으면 떨어져요(침대 가장자리)
+  const MAX_DROP = 0.6; // 이보다 깊은 곳(계단실 난간 너머, 높은 문턱 밖)으로는 걸어 나가지 않아요
+  // 발밑 높이. 디딜 곳이 없는 자리(처음 열 때 바깥이 아직 준비되지 않았을 때 등)면 fallback을 써요.
+  const groundOr = (x, z, below, fallback) => {
+    const g = ctx.collision.groundAt(x, z, below);
+    return Number.isFinite(g) ? g : fallback;
+  };
   const passBelow = () => feet + (onGround() ? STEP_UP : CLIMB);
 
   const keys = new Set();
@@ -108,7 +115,8 @@ export function createPlayer(ctx) {
   function apply(dt = 0) {
     const pos = ctx.camera.position, quat = ctx.camera.quaternion;
     if (!rest) {
-      const top = ctx.layout.CEILING_H - 0.12;
+      // 천장은 건물 안에만 있어요(현관문 밖 계단과 땅에서는 막지 않아요).
+      const top = ctx.collision.inside?.(pose.x, pose.z) === false ? Infinity : ctx.layout.CEILING_H - 0.12;
       pos.set(pose.x, Math.min(feet + eye, top), pose.z);
       quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, 0, 'YXZ'));
     } else if (rest.kind === 'sit') {
@@ -174,6 +182,8 @@ export function createPlayer(ctx) {
     let x = rest.x, z = rest.z;
     for (let i = 0; i < steps; i++) {
       const p = ctx.collision.resolve(x + (vel.x * dt) / steps, z + (vel.z * dt) / steps, radius);
+      // 의자는 건물 밖(계단참)으로 굴러 나가지 않아요.
+      if (ctx.collision.inside && !ctx.collision.inside(p.x, p.z)) break;
       x = p.x; z = p.z;
     }
     rest.x = pose.x = x;
@@ -194,7 +204,7 @@ export function createPlayer(ctx) {
       pose.yaw = Number.isFinite(r.standYaw) ? r.standYaw : pose.yaw;
       pose.pitch = -0.08;
     }
-    feet = ground = ctx.collision.groundAt(pose.x, pose.z, 0);
+    feet = ground = groundOr(pose.x, pose.z, feet + STEP_UP, 0);
     feetV = 0;
     vel.x = vel.z = 0;
     eye = P.eyeHeight;
@@ -255,7 +265,7 @@ export function createPlayer(ctx) {
       if (rest) { rest = null; ease = null; refreshRest(); }
       Object.assign(pose, next);
       vel.x = vel.z = 0;
-      feet = ground = ctx.collision.groundAt(pose.x, pose.z, Number.isFinite(next.feet) ? next.feet : 0);
+      feet = ground = groundOr(pose.x, pose.z, Number.isFinite(next.feet) ? next.feet + STEP_UP : 0, 0);
       feetV = 0;
       apply();
     },
@@ -325,16 +335,34 @@ export function createPlayer(ctx) {
     // 큰 걸음은 잘게 나눠서 벽을 뚫고 지나가지 않게 해요.
     const dist = Math.hypot(vel.x, vel.z) * dt;
     const steps = Math.max(1, Math.ceil(dist / 0.08));
+    // 한 걸음(8 cm 이하)마다 발밑을 다시 재요. 계단은 한 걸음에 5 cm쯤만 오르내려서, 화면이 느리게 그려져도
+    // 계단을 놓치고 아래층 계단참으로 떨어지지 않아요.
+    const walking = onGround();
     for (let i = 0; i < steps; i++) {
       const nx = pose.x + (vel.x * dt) / steps;
       const nz = pose.z + (vel.z * dt) / steps;
-      const fixed = ctx.collision.resolve(nx, nz, P.radius, passBelow());
+      const below = walking ? feet + STEP_UP : feet + CLIMB;
+      // 디딜 곳이 없거나(물, 너무 먼 곳) 낭떠러지(MAX_DROP보다 깊음)면 그쪽으로 가지 않아요. 한 축으로라도 갈 수 있으면 미끄러져요.
+      const fine = (p) => ctx.collision.groundAt(p.x, p.z, below) >= ground - MAX_DROP;
+      let fixed = ctx.collision.resolve(nx, nz, P.radius, below);
+      if (!fine(fixed)) {
+        const a = ctx.collision.resolve(nx, pose.z, P.radius, below);
+        const b = ctx.collision.resolve(pose.x, nz, P.radius, below);
+        fixed = fine(a) ? a : fine(b) ? b : null;
+      }
+      if (!fixed) break;
       pose.x = fixed.x;
       pose.z = fixed.z;
+      if (walking) {
+        const g = ctx.collision.groundAt(pose.x, pose.z, below);
+        ground = g;
+        // 계단과 비탈은 발이 붙어 따라가요(오를 때는 STEP_UP, 내릴 때는 SNAP_DOWN까지). 더 깊으면 떨어져요.
+        if (g >= feet - SNAP_DOWN) feet = g;
+      }
     }
 
     // 발밑: 침대 위로 넘어가면 그 윗면에 올라서고, 가장자리 밖으로 나가면 바닥으로 떨어져요.
-    ground = ctx.collision.groundAt(pose.x, pose.z, passBelow());
+    ground = groundOr(pose.x, pose.z, passBelow(), ground);
     if (feet < ground) { feet = ground; feetV = 0; }
     if (feet > ground || feetV > 0) {
       feetV -= GRAVITY * dt;

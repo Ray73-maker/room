@@ -103,6 +103,13 @@ const allFinite = (...values) => values.every((v) => Number.isFinite(v));
 
 /** setDynamic으로 받은 모양을 계산용으로 바꿔요. 잘못된 모양은 바로 알 수 있게 오류를 내요. */
 function toDynamic(id, s) {
+  const shape = toDynamicShape(id, s);
+  // above: 발이 이 높이보다 위에 있을 때만 막아요(계단실 맨 위 계단참 난간처럼, 그 층에만 있는 것).
+  if (Number.isFinite(s.above)) shape.above = s.above;
+  return shape;
+}
+
+function toDynamicShape(id, s) {
   if (s && s.type === 'segment' && allFinite(s.x0, s.z0, s.x1, s.z1)) {
     return segment(id, s.x0, s.z0, s.x1, s.z1, Number.isFinite(s.thickness) ? Math.max(0, s.thickness) : 0);
   }
@@ -187,12 +194,28 @@ function staticShapes(layout, options) {
   return shapes;
 }
 
+/** 건물(방 둘과 벽)이 차지하는 바닥 사각형들. 이 안은 방 바닥(높이 0)이에요. */
+function footprints(layout) {
+  const R = layout.ROOMS ?? {};
+  const e = layout.T_EXT ?? 0, p = layout.T_PART ?? 0;
+  const out = [];
+  if (R.desk) out.push({ x0: -p, x1: R.desk.x1 + e, z0: (R.desk.z0 ?? 0) - e, z1: R.desk.z1 + e });
+  if (R.bed) out.push({ x0: R.bed.x0 - e, x1: -p, z0: (R.bed.z0 ?? 0) - e, z1: R.bed.z1 + e });
+  return out;
+}
+
 /**
  * @param {object} layout src/layout.js 전체
  * @param {{ guardLocked?: boolean }} [options] guardLocked: 잠긴 바깥문 뒤를 막을지(기본 true)
  */
 export function createCollision(layout, options = {}) {
   const fixed = staticShapes(layout, { guardLocked: options.guardLocked !== false });
+  const rooms = footprints(layout);
+  const inside = (x, z) => rooms.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
+  // 방 밖에서 디딜 곳: 땅(terrain)과, 층이 겹칠 수 있는 디딤면들(계단실의 계단참·계단).
+  // src/outside/가 정해 줘요. 아무것도 없으면 방 밖에는 설 수 없어요.
+  let outside = { terrain: null, dry: null, surfaces: [], solids: [] };
+  const inRect = (r, x, z) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1;
   const dynamic = new Map();
   const ignored = new Set();
   let shapes = fixed;
@@ -219,6 +242,7 @@ export function createCollision(layout, options = {}) {
     hit.depth = 0;
     for (let i = 0; i < shapes.length; i++) {
       if (shapes[i].top !== undefined && shapes[i].top <= passBelow) continue;
+      if (shapes[i].above !== undefined && passBelow <= shapes[i].above) continue;
       const depth = radius - shapes[i].dist(shapes[i], x, z, n);
       if (depth > hit.depth) {
         hit.shape = shapes[i];
@@ -286,8 +310,24 @@ export function createCollision(layout, options = {}) {
   }
 
   /** 발밑 높이: (x, z)가 윗면 안에 들고 윗면이 below 이하인 가구 가운데 가장 높은 윗면, 없으면 바닥 0 */
+  /**
+   * 발밑 높이. 방 안이면 바닥 0과 가구 윗면, 방 밖이면 디딤면(below 이하 가운데 가장 높은 것)과 땅이에요.
+   * 디딜 곳이 하나도 없으면 -Infinity예요(그 자리로는 걸어 들어가지 못해요).
+   */
   function groundAt(x, z, below = 0) {
-    let g = 0;
+    let g = -Infinity;
+    if (inside(x, z)) g = 0;
+    else {
+      for (const s of outside.surfaces) {
+        if (!inRect(s, x, z)) continue;
+        const h = typeof s.h === 'function' ? s.h(x, z) : s.y;
+        if (h <= below + 1e-6 && h > g) g = h;
+      }
+      // 땅은 늘 밟아요(땅 밑으로 들어갈 수는 없어요). 건물이 선 자리(solids)와 물에는 땅이 없어요.
+      if (outside.terrain && !outside.solids.some((r) => inRect(r, x, z)) && (!outside.dry || outside.dry(x, z))) {
+        g = Math.max(g, outside.terrain(x, z));
+      }
+    }
     for (const s of shapes) {
       if (s.top === undefined || s.top > below || s.top <= g) continue;
       if (s.dist(s, x, z, n) < 0) g = s.top;
@@ -364,8 +404,19 @@ export function createCollision(layout, options = {}) {
     isFree: (x, z, radius, below) => withPass(below, () => isFree(x, z, radius)),
     /** 걸어서 옮겨요(계약에 더한 것). 조작 쪽은 resolve 대신 이것을 써요. */
     move: (fromX, fromZ, toX, toZ, radius, below) => withPass(below, () => move(fromX, fromZ, toX, toZ, radius)),
-    /** 발밑 높이(가구 윗면이나 바닥 0). below보다 높은 윗면은 디딜 수 없어요. */
+    /** 발밑 높이(가구 윗면, 방 바닥 0, 건물 밖이면 계단이나 땅). below보다 높은 윗면은 디딜 수 없어요. */
     groundAt,
+    /**
+     * 방 밖에서 디딜 곳을 정해요. terrain(x, z): 땅 높이(장면 좌표), dry(x, z): 설 수 있는 땅인지(물·너무 먼 곳은 false),
+     * surfaces: [{ x0, x1, z0, z1, y } 또는 { …, h(x, z) }] 층이 겹쳐도 되는 디딤면, solids: 땅이 없는 사각형(건물이 선 자리)
+     */
+    setOutside({ terrain = null, dry = null, surfaces = [], solids = [] } = {}) {
+      outside = { terrain, dry, surfaces, solids };
+    },
+    /** (x, z)가 건물 안(방이나 벽 자리)인지. 천장은 건물 안에만 있어요. */
+    inside,
+    /** (x, z)에 디딜 곳이 있는지(높이는 따지지 않아요). */
+    canStand: (x, z) => Number.isFinite(groundAt(x, z, Infinity)),
     /** 지금 계산에 쓰는 장애물 목록의 사본이에요(진단 화면용). */
     debugShapes() {
       return shapes.map(({ dist, ...rest }) => ({ ...rest }));
