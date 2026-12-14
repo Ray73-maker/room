@@ -121,7 +121,7 @@ export function createPlayer(ctx) {
       quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, 0, 'YXZ'));
     } else if (rest.kind === 'sit') {
       pos.set(rest.x, rest.eyeY, rest.z);
-      quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, 0, 'YXZ'));
+      quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, rest.camRoll || 0, 'YXZ')); // camRoll: 배가 흔들리는 만큼
     } else {
       // 돌아누우면 머리가 베개에서 조금 높아져요.
       const turned = 1 - Math.abs(rest.body.dot(lyingBody(rest.head, 0, tmpQ2)));
@@ -146,14 +146,14 @@ export function createPlayer(ctx) {
 
   function refreshRest() {
     const list = !rest ? null : rest.kind === 'sit'
-      ? [{ text: '일어나기', onPress: standUp }]
+      ? [{ text: rest.standText || '일어나기', onPress: standUp, disabled: rest.canStand === false }]
       : [
         { text: '◀ 돌아눕기', label: '왼쪽으로 돌아눕기', onPress: () => roll(-1), disabled: rest.side < 0 },
         { text: '돌아눕기 ▶', label: '오른쪽으로 돌아눕기', onPress: () => roll(1), disabled: rest.side > 0 },
         { text: '일어나기', onPress: standUp },
       ];
     ctx.hud.setActions?.(list, 'rest');
-    if (moveLabel) moveLabel.textContent = !rest ? (crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기') : rest.kind === 'sit' ? '앉음' : '누움';
+    if (moveLabel) moveLabel.textContent = !rest ? (crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기') : rest.kind === 'sit' ? rest.moveText || '앉음' : '누움';
   }
 
   function beginRest(next) {
@@ -194,9 +194,11 @@ export function createPlayer(ctx) {
   function standUp() {
     if (!rest) return;
     const r = rest;
-    r.onStand?.();
+    if (r.canStand === false) return; // 배에서 내릴 곳(잔교·뭍)이 가까이 없어요
     const spots = r.standAt ? r.standAt(pose.yaw) : [];
-    const spot = spots.find((c) => ctx.collision.isFree(c.x, c.z, P.radius)) || r.before;
+    const spot = spots.find((c) => ctx.collision.isFree(c.x, c.z, P.radius)) || (r.drive ? null : r.before);
+    if (!spot) return; // 배가 그새 물가에서 멀어졌어요
+    r.onStand?.();
     startEase();
     pose.x = spot.x;
     pose.z = spot.z;
@@ -204,7 +206,8 @@ export function createPlayer(ctx) {
       pose.yaw = Number.isFinite(r.standYaw) ? r.standYaw : pose.yaw;
       pose.pitch = -0.08;
     }
-    feet = ground = groundOr(pose.x, pose.z, feet + STEP_UP, 0);
+    // 내릴 자리가 높이(y)를 알려 주면 그 높이에 서요(배에서 잔교·뭍으로 내릴 때).
+    feet = ground = Number.isFinite(spot.y) ? spot.y : groundOr(pose.x, pose.z, feet + STEP_UP, 0);
     feetV = 0;
     vel.x = vel.z = 0;
     eye = P.eyeHeight;
@@ -236,11 +239,16 @@ export function createPlayer(ctx) {
     update,
     get stickHome() { return touchUi ? { ...home } : null; },
     getPose: () => ({ ...pose }),
+    /** 앉거나 누운 채로도 보는 방향만 바꿔요(시험·화면 찍기용). */
+    look(yaw, pitch) {
+      if (Number.isFinite(yaw)) pose.yaw = yaw;
+      if (Number.isFinite(pitch)) pose.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
+    },
     /** 거울에 비치는 몸(src/character/self.js)이 따라갈 자세 */
     get bodyState() {
       return {
         rest: rest ? rest.kind : null,
-        x: pose.x, z: pose.z, feet, yaw: pose.yaw, pitch: pose.pitch,
+        x: pose.x, z: pose.z, feet, yaw: Number.isFinite(rest?.bodyYaw) ? rest.bodyYaw : pose.yaw, pitch: pose.pitch,
         crouch: Math.max(0, Math.min(1, (P.eyeHeight - eye) / (P.eyeHeight - CROUCH_EYE))),
         lieBody: rest?.kind === 'lie' ? rest.body : null,
         headYaw: rest?.kind === 'lie' ? rest.headYaw : 0,
@@ -262,7 +270,7 @@ export function createPlayer(ctx) {
     /** 마우스로 끈 것처럼 둘러봐요(픽셀). 시험에서 써요. */
     lookBy(dx, dy) { if (active()) look(dx, dy, LOOK_MOUSE); },
     setPose(next) {
-      if (rest) { rest = null; ease = null; refreshRest(); }
+      if (rest) { const r = rest; rest = null; ease = null; r.onStand?.(); refreshRest(); }
       Object.assign(pose, next);
       vel.x = vel.z = 0;
       feet = ground = groundOr(pose.x, pose.z, Number.isFinite(next.feet) ? next.feet + STEP_UP : 0, 0);
@@ -399,7 +407,17 @@ export function createPlayer(ctx) {
   /** 앉거나 누워 있는 동안: 걷지 않고 둘러봐요. 앉아서 이동하면 의자째 굴러가요. */
   function updateRest(dt) {
     const { f, r } = wish();
-    if (rest.kind === 'sit') {
+    if (rest.kind === 'sit' && rest.drive) {
+      // 배: 앞뒤로 노를 젓고 좌우로 돌아요. 배가 돌면 보는 쪽도 함께 돌아요.
+      const d = rest.drive(dt, f, r, pose.yaw);
+      rest.x = pose.x = d.x;
+      rest.z = pose.z = d.z;
+      rest.eyeY = d.eyeY;
+      rest.camRoll = d.roll || 0;
+      rest.bodyYaw = d.bodyYaw;
+      pose.yaw += d.dYaw || 0;
+      if (d.canStand !== rest.canStand) { rest.canStand = d.canStand; refreshRest(); }
+    } else if (rest.kind === 'sit') {
       rest.onYaw?.(pose.yaw, dt);
       if (rest.roll) rollChair(dt, f, r);
     } else {

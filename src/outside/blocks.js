@@ -82,6 +82,14 @@ export function createBlocks() {
     }
   }
 
+  /** 이미 만든 모양(geometry)을 matrix로 옮겨 그대로 더해요(배 몸통처럼 상자가 아닌 것). */
+  function geo(g, matrix, lk) {
+    const c = g.clone();
+    if (matrix) c.applyMatrix4(matrix);
+    if (!c.getAttribute('normal')) c.computeVertexNormals();
+    push(c, lk);
+  }
+
   function build() {
     const g = new BufferGeometry();
     g.setAttribute('position', new Float32BufferAttribute(pos, 3));
@@ -92,5 +100,5 @@ export function createBlocks() {
     return g;
   }
 
-  return { box, bar, wall, build, get count() { return pos.length / 3; } };
+  return { box, bar, wall, geo, build, get count() { return pos.length / 3; } };
 }

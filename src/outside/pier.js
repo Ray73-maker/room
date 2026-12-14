@@ -64,7 +64,7 @@ function meshReader(mesh, cx, cz, range) {
 const m4 = (x, y, z, q = new Quaternion(), s = new Vector3(1, 1, 1)) => new Matrix4().compose(new Vector3(x, y, z), q, s);
 
 /** 나룻배의 몸통: 바닥이 평평하고 이물과 고물이 들린 나무배. 길이 방향은 +X예요. */
-function hullGeometry(L, beam, depth) {
+export function hullGeometry(L, beam, depth) {
   const n = 18, sec = [];
   for (let i = 0; i <= n; i++) {
     const t = (i / n) * 2 - 1, a = Math.abs(t);

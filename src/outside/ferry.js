@@ -1,0 +1,361 @@
+// 건물 앞 한강의 작은 나무 잔교와 나룻배(2026-12-14, 사용자 요청 「배 타기」).
+// 배를 누르면(손이 닿는 거리 안) 올라타서 앉고, 이동 막대·W/S로 노를 저어 나아가고 A/D로 돌아요.
+// 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 잔교에서 range(m) 안의 물에서만 다니고,
+// 화면에 그려진 물가에 닿으면 멈춰요. 잔교나 뭍 가까이에서 「내리기」로 내려요.
+// 숫자는 src/layout.js의 OUTSIDE.ferry에 있어요.
+import { Group, Matrix4, Mesh, Vector3 } from 'three';
+import { createBlocks, look, MAT } from './blocks.js';
+import { hullGeometry } from './pier.js';
+
+// 나무 빛깔(무늬 없이 칠만 해요. 배는 움직여서, 땅에 붙은 무늬를 쓰면 무늬가 미끄러져 보여요)
+const PLAIN = MAT.metal;
+const HULL = 0x5f4c39, RAIL = 0x6e5944, THWART = 0x7a6650, FLOOR = 0x6a5846, OAR = 0x8a7458;
+const DECK = 0x8b7860, POST = 0x4d4033, BEAM = 0x54463a;
+
+/**
+ * 화면에 그려진 땅 그물눈(src/outside/terrain.js의 polarGrid)에서 (x, z)의 높이와 물 깊이를 읽어요.
+ * 둥근 격자라서 반지름과 각도로 칸을 바로 찾아요(배가 다니는 1 km 안에서도 한 번에 몇 개만 따져요).
+ */
+export function gridReader({ xs, zs, index, rings, segments, r0, radius, y, depth }) {
+  const k = Math.log(radius / r0) / (rings - 1);
+  const tri = (a, b, c, x, z) => {
+    const x0 = xs[a], z0 = zs[a];
+    const d = (zs[b] - zs[c]) * (x0 - xs[c]) + (xs[c] - xs[b]) * (z0 - zs[c]);
+    if (Math.abs(d) < 1e-12) return null;
+    const wa = ((zs[b] - zs[c]) * (x - xs[c]) + (xs[c] - xs[b]) * (z - zs[c])) / d;
+    const wb = ((zs[c] - z0) * (x - xs[c]) + (x0 - xs[c]) * (z - zs[c])) / d;
+    const wc = 1 - wa - wb;
+    if (wa < -1e-6 || wb < -1e-6 || wc < -1e-6) return null;
+    return { y: wa * y(a) + wb * y(b) + wc * y(c), depth: wa * depth(a) + wb * depth(b) + wc * depth(c) };
+  };
+  return (x, z) => {
+    const r = Math.hypot(x, z);
+    const ang = Math.atan2(z, x);
+    const turn = (((ang / (Math.PI * 2)) % 1) + 1) % 1;
+    if (r < r0) {
+      const j = Math.floor(turn * segments);
+      for (const jj of [j, j - 1, j + 1]) {
+        const s = ((jj % segments) + segments) % segments;
+        const hit = tri(0, 1 + ((s + 1) % segments), 1 + s, x, z);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    const i0 = Math.floor(Math.log(r / r0) / k);
+    for (const i of [i0, i0 - 1, i0 + 1]) {
+      if (i < 0 || i >= rings - 1) continue;
+      const a = 1 + i * segments, b = a + segments;
+      const j0 = Math.floor(turn * segments - (i % 2) * 0.5);
+      for (const jj of [j0, j0 - 1, j0 + 1]) {
+        const j = ((jj % segments) + segments) % segments, j1 = (j + 1) % segments;
+        const hit = tri(a + j, a + j1, b + j, x, z) || tri(a + j1, b + j1, b + j, x, z);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+}
+
+/**
+ * @param {object} opts
+ * @param {(x:number,z:number)=>number} opts.terrainAt 땅(물이면 물낯)의 높이
+ * @param {(x:number,z:number)=>number} opts.waterAt 물낯 높이
+ * @param {(x:number,z:number)=>boolean} opts.wetAt 지형 모형에서 물인지
+ * @param {(x:number,z:number)=>({y:number,depth:number}|null)} opts.read 화면에 그려진 땅에서 읽기
+ */
+export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) {
+  const F = ctx.layout.OUTSIDE.ferry;
+  if (!F) return null;
+  const W = F.width, x0 = F.x - W / 2, x1 = F.x + W / 2;
+  const zRoot = F.root, zEnd = F.root + F.length;
+
+  // ── 잔교: 뿌리의 땅보다 조금 높게, 끝까지 같은 높이로 깔아요(뿌리에서 걸어 올라설 수 있게 턱이 낮아요).
+  let deckTop = -Infinity;
+  for (const x of [x0, F.x, x1]) deckTop = Math.max(deckTop, terrainAt(x, zRoot) + 0.04);
+  const water0 = waterAt(F.x, zEnd);
+  deckTop = Math.max(deckTop, water0 + 0.5);
+  const k = createBlocks();
+  const plain = (c) => look(PLAIN, c);
+  const bedAt = (x, z) => (wetAt(x, z) ? waterAt(x, z) - 1.6 : terrainAt(x, z) - 0.3); // 물속이면 강바닥까지
+  // 기둥: 2.4 m마다 양쪽에 한 쌍. 끝 기둥은 배를 매게 조금 높아요.
+  const posts = [];
+  for (let z = zRoot + 0.3; z <= zEnd - 0.1; z += F.postEvery) posts.push(z);
+  posts.push(zEnd - 0.12);
+  posts.forEach((z, i) => {
+    const last = i === posts.length - 1;
+    for (const x of [x0 + 0.08, x1 - 0.08]) {
+      k.box(x - 0.07, x + 0.07, bedAt(x, z), deckTop + (last ? 0.5 : -0.05), z - 0.07, z + 0.07, plain(POST));
+    }
+    k.box(x0, x1, deckTop - 0.24, deckTop - 0.1, z - 0.07, z + 0.07, plain(BEAM)); // 기둥머리를 가로지르는 들보
+  });
+  for (const x of [x0 + 0.22, x1 - 0.22]) k.box(x - 0.05, x + 0.05, deckTop - 0.18, deckTop - 0.04, zRoot, zEnd, plain(BEAM)); // 세로 들보
+  // 깔판: 폭 20 cm 널을 2.5 cm 틈을 두고 가로로 깔아요. 널마다 바랜 정도가 조금씩 달라요.
+  for (let z = zRoot + 0.02, n = 0; z + 0.2 <= zEnd + 1e-6; z += 0.225, n++) {
+    const fade = 0.88 + 0.24 * ((Math.sin(n * 12.9898) * 43758.5453) % 1 + 1) % 1;
+    const c = look(PLAIN, DECK);
+    c.color.multiplyScalar(fade);
+    k.box(x0 - 0.02, x1 + 0.02, deckTop - 0.04, deckTop, z, z + 0.2, c);
+  }
+  const pier = new Mesh(k.build(), material);
+  pier.name = 'outside-ferry-pier';
+  pier.userData.static = true;
+
+  // ── 나룻배: 길이 방향이 +X인 모양을 만들어 두고, 통째로 돌려 놓아요. 물낯이 0이에요.
+  const B = F.boat;
+  const hull = hullGeometry(B.length, B.beam, B.depth);
+  const lift = -B.sink; // 몸통 밑을 물에 조금 잠기게
+  const bk = createBlocks();
+  const hm = new Matrix4().makeTranslation(0, lift, 0);
+  bk.geo(hull.geometry, hm, plain(HULL));
+  // 뱃전 위 테두리
+  for (let i = 0; i < hull.sec.length - 1; i++) {
+    for (const j of [0, 3]) {
+      const a = new Vector3(...hull.sec[i][j]).setY(hull.sec[i][j][1] + lift + 0.02);
+      const b = new Vector3(...hull.sec[i + 1][j]).setY(hull.sec[i + 1][j][1] + lift + 0.02);
+      bk.bar(a, b, 0.07, 0.05, plain(RAIL));
+    }
+  }
+  const halfW = (t) => (B.beam / 2) * (1 - 0.42 * Math.abs(t) ** 3);
+  const seatY = B.depth - 0.16 + lift;
+  // 가로 앉을깨 두 개(사람이 앉는 것은 고물 쪽)
+  for (const t of [F.seat.t, 0.45]) {
+    const w = halfW(t) - 0.04, x = (t * B.length) / 2;
+    bk.box(x - 0.13, x + 0.13, seatY - 0.04, seatY, -w, w, plain(THWART));
+  }
+  // 바닥 널: 물낯보다 조금 위에 깔아서 배 안으로 물낯이 비치지 않게 가려요.
+  {
+    const w = halfW(0.62) * 0.72 * 0.95;
+    bk.box((-0.62 * B.length) / 2, (0.62 * B.length) / 2, 0.02, 0.05, -w, w, plain(FLOOR));
+  }
+  // 노걸이(놋좆): 양쪽 뱃전
+  const lockT = F.seat.t + 0.12, lockX = (lockT * B.length) / 2, lockY = B.depth + lift + 0.05;
+  for (const s of [-1, 1]) bk.box(lockX - 0.04, lockX + 0.04, lockY - 0.05, lockY + 0.07, s * halfW(lockT) - 0.04, s * halfW(lockT) + 0.04, plain(POST));
+  const hullMesh = new Mesh(bk.build(), material);
+
+  // 노: 노걸이를 축으로 휘저어요. 모양은 축에서 바깥(s 쪽)으로 뻗고 끝이 물에 닿게 아래로 기울어요.
+  const oars = [-1, 1].map((s) => {
+    const ok = createBlocks();
+    ok.bar(new Vector3(0, 0.12, -s * 0.55), new Vector3(0, -0.5, s * 1.5), 0.045, 0.045, plain(OAR));
+    ok.bar(new Vector3(0, -0.36, s * 1.08), new Vector3(0, -0.55, s * 1.62), 0.15, 0.022, plain(OAR));
+    const m = new Mesh(ok.build(), material);
+    const pivot = new Group();
+    pivot.position.set(lockX, lockY + 0.06, s * halfW(lockT));
+    pivot.add(m);
+    return { s, pivot };
+  });
+
+  const boat = new Group();
+  boat.name = 'outside-ferry-boat';
+  boat.add(hullMesh, ...oars.map((o) => o.pivot));
+  // 방 안 빛 계산(반사광·구석 그늘)에는 끼지 않아요. 누르기 광선은 닿아야 해서 바깥 묶음(noRaycast) 밖에 따로 둬요.
+  boat.userData.skipGI = true;
+  boat.userData.noAO = true;
+
+  // ── 배의 자리와 움직임
+  const state = {
+    x: B.side >= 0 ? x1 + 0.12 + B.beam / 2 : x0 - 0.12 - B.beam / 2, // 잔교 옆에 바짝 대어 두었어요(깔판 끝에서 손이 닿게)
+    z: B.at,
+    heading: Math.PI, // 이물이 남쪽(강 쪽)을 봐요. 방향은 몸 방향(yaw)과 같은 꼴이에요(0이 북쪽, 늘면 왼쪽으로 돌아요).
+    v: 0, w: 0, t: 0, phase: 0, row: 0, bob: 0, roll: 0, pitch: 0, riding: false, stow: 1,
+  };
+  const home = { x: state.x, z: state.z, heading: state.heading };
+  const fwd = (h) => [-Math.sin(h), -Math.cos(h)];
+  const right = (h) => [Math.cos(h), -Math.sin(h)];
+
+  // 다닐 수 있는 물: 지형 모형과 화면에 그려진 땅 모두 물이고, 배 밑이 걸리지 않을 만큼 깊어요.
+  const navigable = (x, z) => {
+    if (Math.hypot(x - F.x, z - zRoot) > F.range) return false;
+    if (x > x0 - 0.06 && x < x1 + 0.06 && z > zRoot - 0.5 && z < zEnd + 0.06) return false; // 잔교
+    if (!wetAt(x, z)) return false;
+    const r = read(x, z);
+    return !!r && r.depth < -F.minDepth;
+  };
+  // 몸통 둘레의 몇 점(이물, 고물, 양 옆)이 모두 물 위여야 해요.
+  const fits = (x, z, h) => {
+    const [fx, fz] = fwd(h), [rx, rz] = right(h);
+    const half = B.length / 2 - 0.15, side = B.beam / 2;
+    for (const [u, v] of [[0, 0], [half, 0], [-half, 0], [0, side], [0, -side], [half * 0.6, side * 0.8], [half * 0.6, -side * 0.8], [-half * 0.6, side * 0.8], [-half * 0.6, -side * 0.8]]) {
+      if (!navigable(x + fx * u + rx * v, z + fz * u + rz * v)) return false;
+    }
+    return true;
+  };
+
+  // 배 옆에서 내릴 수 있는 자리(잔교 깔판이나 뭍): 보는 쪽에 가까운 것부터.
+  const R = ctx.layout.PLAYER.radius;
+  function landings(viewYaw) {
+    const out = [];
+    const col = ctx.collision;
+    if (!col?.canStand) return out;
+    const [fx, fz] = fwd(state.heading), [rx, rz] = right(state.heading);
+    const water = waterAt(state.x, state.z);
+    for (const u of [0, 0.35, -0.35, 0.7, -0.7]) {
+      for (const s of [1, -1]) {
+        for (let d = B.beam / 2 + 0.3; d <= B.beam / 2 + F.leave; d += 0.15) {
+          const along = (u * B.length) / 2;
+          const x = state.x + fx * along + rx * s * d, z = state.z + fz * along + rz * s * d;
+          if (!col.canStand(x, z) || !col.isFree(x, z, R)) continue;
+          const y = col.groundAt(x, z, Infinity);
+          if (!(y < water + 1.4)) continue; // 너무 높은 둑은 못 올라가요
+          const a = Math.atan2(-(x - state.x), -(z - state.z));
+          const off = Math.abs(Math.atan2(Math.sin(a - viewYaw), Math.cos(a - viewYaw)));
+          out.push({ x, z, y, off });
+          break;
+        }
+      }
+    }
+    // 이물 앞
+    for (let d = B.length / 2 + 0.2; d <= B.length / 2 + F.leave; d += 0.15) {
+      const x = state.x + fx * d, z = state.z + fz * d;
+      if (!col.canStand(x, z) || !col.isFree(x, z, R)) continue;
+      const y = col.groundAt(x, z, Infinity);
+      if (y < water + 1.4) out.push({ x, z, y, off: Math.abs(Math.atan2(Math.sin(state.heading - viewYaw), Math.cos(state.heading - viewYaw))) });
+      break;
+    }
+    return out.sort((p, q) => p.off - q.off);
+  }
+
+  const seatLocal = () => (F.seat.t * B.length) / 2;
+  const seatPos = () => {
+    const [fx, fz] = fwd(state.heading), s = seatLocal();
+    return { x: state.x + fx * s, z: state.z + fz * s };
+  };
+  const eyeY = () => waterAt(state.x, state.z) + state.bob + seatY + F.seat.eye;
+
+  let leaveCheck = 0, canLeave = false;
+  function drive(dt, f, r, viewYaw) {
+    // 노 젓기: 앞으로는 빠르게, 뒤로는 느리게. 손을 떼면 물의 저항으로 천천히 멈춰요(떠내려가지 않아요).
+    const target = f > 0 ? f * F.speed : f * F.back;
+    state.v += (target - state.v) * (1 - Math.exp(-dt * (f ? 0.9 : 0.6)));
+    if (!f && Math.abs(state.v) < 0.01) state.v = 0;
+    // 돌기: 한쪽 노만 저어 제자리에서도 돌 수 있어요. 오른쪽(D)이면 시계 방향(방향 값이 줄어요).
+    const wt = -r * F.turn;
+    state.w += (wt - state.w) * (1 - Math.exp(-dt * (r ? 2.2 : 3.5)));
+    if (!r && Math.abs(state.w) < 1e-3) state.w = 0;
+    let dYaw = 0;
+    const dist = Math.abs(state.v * dt);
+    const steps = Math.max(1, Math.ceil(dist / 0.1));
+    for (let i = 0; i < steps; i++) {
+      const h = state.heading + (state.w * dt) / steps;
+      const [fx, fz] = fwd(h);
+      const nx = state.x + (fx * state.v * dt) / steps, nz = state.z + (fz * state.v * dt) / steps;
+      if (fits(nx, nz, h)) {
+        dYaw += h - state.heading;
+        state.x = nx; state.z = nz; state.heading = h;
+      } else if (fits(state.x, state.z, h)) {
+        dYaw += h - state.heading;
+        state.heading = h;
+        state.v *= 0.3; // 물가나 잔교에 닿으면 멈춰요
+      } else {
+        // 잔교나 물가에 붙어 돌지 못하면 노로 밀어내듯 배를 조금 비켜 가며 돌아요.
+        const push = Math.max(0.006, (Math.abs(state.w) * dt * 2.4) / steps);
+        const [rx, rz] = right(h);
+        let moved = false;
+        for (const [a, b] of [[rx, rz], [-rx, -rz], [-fx, -fz], [fx, fz]]) {
+          const px = state.x + a * push, pz = state.z + b * push;
+          if (r && fits(px, pz, h)) { // 돌기 키를 누르고 있을 때만 밀어내요
+            dYaw += h - state.heading;
+            state.x = px; state.z = pz; state.heading = h;
+            state.v *= 0.3;
+            moved = true;
+            break;
+          }
+        }
+        if (!moved) {
+          state.v = 0;
+          state.w = 0;
+          break;
+        }
+      }
+    }
+    leaveCheck -= dt;
+    if (leaveCheck <= 0) {
+      leaveCheck = 0.25;
+      canLeave = landings(viewYaw).length > 0;
+    }
+    const p = seatPos();
+    // 몸은 가로 널빤지에 앉은 채 보는 쪽으로 돌아앉아요. 다리가 뱃전 밖으로 나가지 않게 이물 쪽에서 ±80°까지만 돌고,
+    // 그보다 더 뒤를 보면 고개만 돌려요(몸이 시점을 따라 끝까지 돌지 않으면 내 등 안쪽이 보여서요).
+    const view = viewYaw + dYaw - state.heading;
+    const turn = Math.max(-1.4, Math.min(1.4, Math.atan2(Math.sin(view), Math.cos(view))));
+    return { x: p.x, z: p.z, eyeY: eyeY(), roll: state.roll * 0.7, bodyYaw: state.heading + turn, dYaw, canStand: canLeave };
+  }
+
+  function board() {
+    const player = ctx.player;
+    if (!player || player.resting) return;
+    state.riding = true;
+    state.v = state.w = 0;
+    canLeave = landings(player.getPose().yaw).length > 0;
+    const p = seatPos();
+    player.sit({
+      x: p.x, z: p.z, eyeY: eyeY(),
+      bodyYaw: state.heading,
+      canStand: canLeave,
+      standText: '내리기',
+      moveText: '노 젓기',
+      drive,
+      standAt: (yaw) => landings(yaw),
+      onStand() { state.riding = false; state.v = state.w = 0; },
+    });
+  }
+
+  ctx.interact?.add(boat, {
+    id: 'ferry-boat',
+    label: () => (ctx.player?.resting ? null : '배에 타기'),
+    onUse: board,
+  });
+
+  // ── 매 장면: 물결에 흔들리고, 노를 저으면 노가 움직여요.
+  function place() {
+    boat.position.set(state.x, waterAt(state.x, state.z) + state.bob, state.z);
+    boat.rotation.set(state.roll, state.heading + Math.PI / 2, state.pitch, 'YXZ'); // 몸통의 X가 이물 쪽이라 X축으로 좌우로, Z축으로 앞뒤로 기울어요
+  }
+  function update(dt) {
+    state.t += dt;
+    const t = state.t;
+    state.bob = Math.sin(t * 1.3) * 0.02 + Math.sin(t * 0.47 + 1) * 0.012;
+    state.roll = Math.sin(t * 1.1) * 0.022 + Math.sin(t * 2.3 + 1) * 0.008;
+    state.pitch = Math.sin(t * 0.8 + 0.5) * 0.012 - state.v * 0.006;
+    // 노: 젓는 만큼 빠르게 휘젓고, 쉴 때는 날을 물 위로 들어 둬요.
+    const rowing = state.riding ? Math.min(1, Math.abs(state.v) / F.speed + Math.abs(state.w) / F.turn) : 0;
+    state.row += (rowing - state.row) * (1 - Math.exp(-dt * 3));
+    state.phase += dt * Math.PI * 2 * 0.55 * state.row;
+    // 아무도 타지 않으면 노를 배 안으로 걷어 들여 뱃전을 따라 눕혀 둬요(잔교에 바짝 대어 두어서요).
+    state.stow += ((state.riding ? 0 : 1) - state.stow) * (1 - Math.exp(-dt * 2.5));
+    const k = state.stow;
+    for (const o of oars) {
+      const sweep = 0.45 * Math.sin(state.phase) * state.row;
+      const up = 0.1 * (1 - state.row) + (0.22 * Math.max(0, Math.cos(state.phase)) - 0.03) * state.row; // 저을 때는 날이 물에 잠겨요
+      // 돌 때는 한쪽은 앞으로, 다른 쪽은 뒤로 저어요.
+      const dir = state.w !== 0 && Math.abs(state.v) < 0.3 ? Math.sign(state.w) * o.s : 1;
+      o.pivot.rotation.set(-o.s * (up * (1 - k) + 0.3 * k), sweep * dir * (1 - k) + o.s * (Math.PI / 2 + 0.2) * k, 0, 'YXZ');
+    }
+    place();
+  }
+  update(0);
+
+  const api = {
+    state: () => ({ x: state.x, z: state.z, heading: state.heading, v: state.v, riding: state.riding, canLeave }),
+    home,
+    deckTop,
+    /** 시험용: 배를 정한 자리로 옮겨요(물이 아니면 그대로) */
+    moveTo(x, z, heading = state.heading) {
+      if (!fits(x, z, heading)) return false;
+      state.x = x; state.z = z; state.heading = heading; state.v = state.w = 0; place();
+      return true;
+    },
+  };
+
+  return {
+    pier,
+    boat,
+    update,
+    // 뿌리 1 m는 땅에서 깔판 높이까지 완만한 비탈로 디뎌요(턱이 몇 cm라도 걸어서는 못 올라서서요).
+    surfaces: [
+      { x0, x1, z0: zRoot, z1: zRoot + 1, h: (x, z) => terrainAt(x, zRoot) + (deckTop - terrainAt(x, zRoot)) * Math.min(1, Math.max(0, z - zRoot)) },
+      { x0, x1, z0: zRoot + 1, z1: zEnd, y: deckTop },
+    ],
+    solids: [{ x0, x1, z0: zRoot, z1: zEnd }],
+    api,
+  };
+}

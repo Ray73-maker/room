@@ -198,6 +198,39 @@ try {
   const climbed = await until(page, () => window.__room.player.feet > -4.3, null, 45000);
   await page.keyboard.up('KeyW');
   check('계단을 걸어 올라감', climbed, `feet=${(await feetNow()).toFixed(2)}`);
+  // ── 한강 배 타기(2026-12-14): 건물 앞 잔교 끝에서 배를 눌러 타고, 노를 저어 나아가고 돌고, 잔교 옆에서 내려요.
+  const boatNow = () => page.evaluate(() => window.__room.boat.state());
+  const dock = await page.evaluate(() => ({ ...window.__room.boat.home, deck: window.__room.boat.deckTop }));
+  const boardBoat = async () => {
+    // 잔교 깔판 동쪽 끝에 서서 발밑의 배를 내려다보고 눌러요(손이 닿는 거리는 바닥을 따라 0.7 m).
+    await setPose(page, { x: dock.x - 0.97, z: dock.z + 0.2, yaw: -Math.PI / 2, pitch: -1.38, feet: dock.deck });
+    await until(page, () => Math.abs(window.__room.camera.position.y - window.__room.player.feet - 1.6) < 0.03, null, 15000);
+    await frames(page, 6);
+    await page.keyboard.press('KeyE');
+    return until(page, () => window.__room.player.resting === 'sit' && window.__room.boat.state().riding, null, 8000);
+  };
+  check('잔교에서 배를 눌러 탐', await boardBoat(), `feet=${(await feetNow()).toFixed(2)} deck=${dock.deck.toFixed(2)}`);
+  await page.keyboard.press('Space');
+  const off = await until(page, (d) => window.__room.player.resting === null && !window.__room.boat.state().riding && Math.abs(window.__room.player.feet - d) < 0.05, dock.deck, 8000);
+  check('스페이스로 잔교에 내림', off, `feet=${(await feetNow()).toFixed(2)}`);
+  check('다시 배에 탐', await boardBoat());
+  const b0 = await boatNow();
+  await page.keyboard.down('KeyW');
+  const rowed = await until(page, (z0) => window.__room.boat.state().z > z0 + 1.5, b0.z, 20000);
+  await page.keyboard.up('KeyW');
+  const b1 = await boatNow();
+  check('W로 노를 저어 강 쪽으로 나아감', rowed, `z ${b0.z.toFixed(2)}→${b1.z.toFixed(2)}`);
+  await page.keyboard.down('KeyD');
+  const turned = await until(page, (h0) => Math.abs(window.__room.boat.state().heading - h0) > 0.4, b1.heading, 20000);
+  await page.keyboard.up('KeyD');
+  check('D로 뱃머리를 돌림', turned, `heading ${b1.heading.toFixed(2)}→${(await boatNow()).heading.toFixed(2)}`);
+  // 노를 놓으면 물살에 떠내려가지 않고 제자리에 멈춰요(사용자가 정함).
+  await until(page, () => Math.abs(window.__room.boat.state().v) < 0.01, null, 20000);
+  const s0 = await boatNow();
+  await sleep(1500);
+  const s1 = await boatNow();
+  check('노를 놓으면 제자리에 멈춤', Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02, `${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
+  await page.evaluate(() => { const b = window.__room.boat; b.moveTo(b.home.x, b.home.z, b.home.heading); });
   // 열린 문짝은 경첩 쪽(서쪽) 벽에 붙어 있어요. 그쪽을 보고 눌러 닫아요.
   await setPose(page, { x: 1.0, z: 0.5, yaw: Math.PI / 2, pitch: -0.2 });
   await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);

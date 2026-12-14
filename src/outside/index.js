@@ -11,6 +11,7 @@ import { roadLines, createRoadMask } from './roads.js';
 import { createPier } from './pier.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
+import { createFerry, gridReader } from './ferry.js';
 import { FACADE_LAMPS } from './shading.js';
 
 /**
@@ -139,15 +140,32 @@ export function create(ctx) {
   try {
     stairwell = createStairwell(ctx, { material: shading.facade, terrainAt: (x, z) => (dryAt(x, z) ? terrainAt(x, z) : NaN) });
     group.add(stairwell.object3d);
-    ctx.collision?.setOutside?.({
-      terrain: terrainAt,
-      dry: (x, z) => Math.hypot(x, z) <= O.walkRadius && dryAt(x, z),
-      surfaces: stairwell.surfaces,
-      solids: [stairwell.solid],
-    });
   } catch (e) {
     console.warn('계단실을 만들지 못했어요:', e);
   }
+  // ── 건물 앞 한강의 잔교와 나룻배(배 타기). 배는 누를 수 있어야 해서 바깥 묶음(누르기 광선 제외) 밖에 둬요.
+  let ferry = null;
+  try {
+    const read = gridReader({
+      xs: grid.xs, zs: grid.zs, index: grid.index, rings: O.rings, segments: O.segments, r0: 6, radius: O.radius,
+      y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6],
+    });
+    const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
+    ferry = createFerry(ctx, { material: shading.facade, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read });
+    if (ferry) {
+      group.add(ferry.pier);
+      ctx.scene.add(ferry.boat);
+      ctx.boat = ferry.api;
+    }
+  } catch (e) {
+    console.warn('잔교와 배를 만들지 못했어요:', e);
+  }
+  ctx.collision?.setOutside?.({
+    terrain: terrainAt,
+    dry: (x, z) => Math.hypot(x, z) <= O.walkRadius && dryAt(x, z),
+    surfaces: [...(stairwell?.surfaces ?? []), ...(ferry?.surfaces ?? [])],
+    solids: [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])],
+  });
   let building = null;
   try {
     building = createBuilding(ctx, { material: shading.facade });
@@ -208,6 +226,7 @@ export function create(ctx) {
     shading.update(ctx, dt);
     pier?.update(dt);
     stairwell?.update(dt);
+    ferry?.update(dt);
     sky.position.copy(ctx.camera.position);
     since += dt;
     if (since > 2) {
