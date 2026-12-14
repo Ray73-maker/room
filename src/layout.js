@@ -223,13 +223,11 @@ export const FURNITURE = {
     name: '책장', room: 'bed',
     x0: B.x1 - 0.55, x1: B.x1, z0: 0, z1: 1.55,
     h: 1.9,
-    // 책(사용자가 고름, 2026-12-13): 아래에서 몇 번째 칸(row, 0부터), 왼쪽·오른쪽(col: 0이 북쪽), 채우는 정도
+    // 꽂는 책: 아래에서 몇 번째 칸(row, 0부터), 북쪽·남쪽 칸(col: 0이 북쪽), 북쪽 끝부터 꽂는 책(BOOKS의 이름).
+    // 사용자가 정한 책만 꽂아요(2026-12-14, CLAUDE.md 31번).
     books: [
-      { row: 1, col: 1, fill: 0.75 },
-      { row: 2, col: 0, fill: 0.55 },
-      { row: 3, col: 1, fill: 0.4 },
+      { row: 3, col: 1, ids: ['hightop-physics', 'hightop-chemistry', 'hightop-biology', 'xistory-algebra', 'xistory-calculus1'] },
     ],
-    bookSeed: 7,
   },
   laptop: {
     name: '노트북', room: 'desk',
@@ -299,6 +297,18 @@ export const OUTLETS = [
   { id: 'out-desk', room: 'desk', x: D.x1, y: 0.3, z: 3.35, face: [-1, 0, 0] },
   { id: 'out-bed', room: 'bed', x: B.x0 + 1.2, y: 0.3, z: B.z1, face: [0, 0, -1] },
 ];
+
+/**
+ * 책장에 꽂는 책. 사용자가 정한 책만 둬요(2026-12-14). 다른 책을 더하지 않아요.
+ * 크기(미터): w는 책등에서 앞마구리까지의 폭, h는 높이, d는 두께예요. 표지는 src/furniture/books.js가 코드로 그려요.
+ */
+export const BOOKS = {
+  'hightop-physics': { series: 'hightop', subject: '물리학', w: 0.215, h: 0.278, d: 0.021 },
+  'hightop-chemistry': { series: 'hightop', subject: '화학', w: 0.215, h: 0.278, d: 0.021 },
+  'hightop-biology': { series: 'hightop', subject: '생명과학', w: 0.215, h: 0.278, d: 0.021 },
+  'xistory-algebra': { series: 'xistory', subject: '대수', grade: '고2', w: 0.21, h: 0.285, d: 0.03 },
+  'xistory-calculus1': { series: 'xistory', subject: '미적분Ⅰ', grade: '고2', w: 0.21, h: 0.285, d: 0.03 },
+};
 
 /** 걷는 사람 */
 export const PLAYER = {
