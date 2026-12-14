@@ -7,6 +7,8 @@ import { createTerrainModel, polarGrid, curvatureDrop, fbm, shoreShift, shiftedM
 import { dayOfYear, seasonPalette } from './season.js';
 import { createTrees } from './trees.js';
 import { createOutsideShading } from './shading.js';
+import { roadLines, createRoadMask } from './roads.js';
+import { createPier } from './pier.js';
 
 /**
  * 방이 든 건물을 물가에 세워요: 정한 창(OUTSIDE.riverInFront.window) 바깥벽에서 물까지 gap(m)이 되게 땅을 옮겨요.
@@ -82,6 +84,19 @@ export function create(ctx) {
   geometry.setAttribute('aInfo', new BufferAttribute(surf, 3));
   geometry.setAttribute('aFlow', new BufferAttribute(flow, 2));
 
+  // ── 흙길(OUTSIDE.roads)을 땅 색에 칠해요.
+  const roads = roadLines(O, SITE, model.shift);
+  const mask = O.roads && createRoadMask(roads, O.roads.width);
+  if (mask) {
+    const ru = shading.terrain.uniforms;
+    ru.uRoadMap.value = mask.texture;
+    ru.uRoadMin.value.copy(mask.min);
+    ru.uRoadSize.value.copy(mask.size);
+    ru.uRoadReach.value = mask.reach;
+    ru.uRoadHalf.value = mask.half;
+    ru.uRoadOn.value = 1;
+  }
+
   const ground = new Mesh(geometry, shading.terrain);
   ground.name = 'outside-ground';
   ground.frustumCulled = false;
@@ -131,6 +146,16 @@ export function create(ctx) {
     console.warn('나무를 만들지 못했어요:', e);
   }
 
+  // ── 여의도 선착장(나무 잔교와 나룻배)
+  let pier = null;
+  try {
+    const mesh = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 5] };
+    pier = createPier(ctx, { model, groundY, siteH, shading, mesh });
+    if (pier) group.add(pier.object3d);
+  } catch (e) {
+    console.warn('선착장을 만들지 못했어요:', e);
+  }
+
   // ── 하늘: 위로 갈수록 파래지는 둥근 지붕. 늘 보는 사람을 감싸고, 가장 먼 곳에 그려요.
   const sky = new Mesh(new SphereGeometry(1000, 32, 16), shading.sky);
   sky.name = 'outside-sky';
@@ -154,6 +179,7 @@ export function create(ctx) {
   let since = 0;
   function update(dt) {
     shading.update(ctx, dt);
+    pier?.update(dt);
     sky.position.copy(ctx.camera.position);
     since += dt;
     if (since > 2) {

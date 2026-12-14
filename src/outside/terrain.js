@@ -59,8 +59,30 @@ export function createTerrainModel(O, site) {
   const islands = O.islands.map(([name, lat, lon, a, b, deg, h]) => {
     const p = toLocal(site, lat, lon);
     const t = (deg * Math.PI) / 180;
-    return { name, x: p.x, z: p.z, a, b, c: Math.cos(t), s: Math.sin(t), h };
+    // 물가 선(OUTSIDE.islandOutlines)이 있는 섬은 타원 대신 그 선으로 모양을 정해요.
+    const outline = O.islandOutlines?.[name]?.map(([la, lo]) => toLocal(site, la, lo));
+    let box = null;
+    if (outline) {
+      box = { x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+      for (const q of outline) { box.x0 = Math.min(box.x0, q.x); box.x1 = Math.max(box.x1, q.x); box.z0 = Math.min(box.z0, q.z); box.z1 = Math.max(box.z1, q.z); }
+    }
+    return { name, x: p.x, z: p.z, a, b, c: Math.cos(t), s: Math.sin(t), h, outline, box };
   });
+  /** 물가 선 안쪽으로 잰 거리(밖이면 음수)와 바깥쪽 방향 */
+  function outlineDist(i, x, z) {
+    const o = i.outline;
+    let best = Infinity, nx = 0, nz = 0, inside = false;
+    for (let k = 0, j = o.length - 1; k < o.length; j = k++) {
+      const a = o[j], b = o[k];
+      if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+      const ex = b.x - a.x, ez = b.z - a.z;
+      const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez)));
+      const px = x - (a.x + ex * t), pz = z - (a.z + ez * t);
+      const d = Math.hypot(px, pz);
+      if (d < best) { best = d; nx = px / (d || 1); nz = pz / (d || 1); }
+    }
+    return inside ? { d: best, nx: -nx, nz: -nz } : { d: -best, nx, nz };
+  }
   // 물길을 마디(선분)로 나눠 두고, 하구에서 잰 거리로 물높이를 정해요.
   const segs = [];
   for (const river of O.rivers) {
@@ -122,12 +144,26 @@ export function createTerrainModel(O, site) {
     let best = null, bestK = 0;
     for (const i of islands) {
       const dx = x - i.x, dz = z - i.z;
-      const u = (dx * i.c + dz * i.s) / i.a, v = (-dx * i.s + dz * i.c) / i.b;
-      const e = Math.hypot(u, v);
-      const k = smooth(1.08, 0.86, e + (fbm(x / 220, z / 220, 2) - 0.5) * 0.18);
-      if (k > bestK) { bestK = k; best = { i, e }; }
+      let e, nx, nz, k;
+      if (i.outline) {
+        const m = 1000; // 물가 선에서 이만큼 밖은 섬과 상관없어요
+        if (x < i.box.x0 - m || x > i.box.x1 + m || z < i.box.z0 - m || z > i.box.z1 + m) continue;
+        const o = outlineDist(i, x, z);
+        // 안쪽 거리를 타원의 e(가운데 0, 물가 1)처럼 바꿔요. 물가 선은 잔무늬로 ±25 m쯤 들쭉날쭉해요.
+        e = 1 - o.d / i.b;
+        nx = o.nx; nz = o.nz;
+        k = smooth(1.06, 0.93, e + (fbm(x / 220, z / 220, 2) - 0.5) * 0.08);
+      } else {
+        const u = (dx * i.c + dz * i.s) / i.a, v = (-dx * i.s + dz * i.c) / i.b;
+        e = Math.hypot(u, v);
+        nx = (u * i.c) / i.a - (v * i.s) / i.b; nz = (u * i.s) / i.a + (v * i.c) / i.b; // 섬 바깥쪽
+        const nl = Math.hypot(nx, nz) || 1;
+        nx /= nl; nz /= nl;
+        k = smooth(1.08, 0.86, e + (fbm(x / 220, z / 220, 2) - 0.5) * 0.18);
+      }
+      if (k > bestK) { bestK = k; best = { i, e, nx, nz }; }
     }
-    return best ? { k: bestK, h: best.i.h, e: best.e, i: best.i, dx: x - best.i.x, dz: z - best.i.z } : null;
+    return best ? { k: bestK, h: best.i.h, e: best.e, i: best.i, nx: best.nx, nz: best.nz } : null;
   }
 
   function mountainSum(x, z, onIsland) {
@@ -190,11 +226,7 @@ export function createTerrainModel(O, site) {
     // 물살: 물길을 따라 하구 쪽으로 흘러요. 모래섬 둘레에서는 섬 가장자리를 따라 돌아 흐르고, 얕은 물가에서는 느려져요.
     let fx = w.fx, fz = w.fz;
     if (isl && isl.e < 1.6) {
-      const { i } = isl;
-      const u = (isl.dx * i.c + isl.dz * i.s) / i.a, v = (-isl.dx * i.s + isl.dz * i.c) / i.b;
-      let nx = (u * i.c) / i.a - (v * i.s) / i.b, nz = (u * i.s) / i.a + (v * i.c) / i.b; // 섬 바깥쪽
-      const nl = Math.hypot(nx, nz) || 1;
-      nx /= nl; nz /= nl;
+      const { nx, nz } = isl;
       const k = smooth(1.6, 1.0, isl.e);
       const dot = fx * nx + fz * nz;
       fx -= nx * dot * k; fz -= nz * dot * k;

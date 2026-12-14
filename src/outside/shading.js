@@ -2,7 +2,7 @@
 // - 햇빛과 하늘빛은 src/lighting/basic.js가 매 프레임 채우는 ctx.sun과 하늘색(ctx.scene.background)을 따라요.
 // - 먼 곳은 하늘의 지평선 색으로 푸르스름하게 흐려져요(공기 원근).
 // - 질감은 그림 파일 없이 셰이더 안의 잡음으로 만들어요(풀결, 숲의 우듬지, 물결).
-import { Color, DoubleSide, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { Color, DataTexture, DoubleSide, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 
 const NOISE = /* glsl */ `
 float hash12(vec2 p) {
@@ -59,6 +59,11 @@ const TERRAIN_FRAG = /* glsl */ `
 #include <common>
 ${COMMON}
 uniform vec3 uWater;
+// 흙길: 길 가운데에서 잰 거리 무늬(src/outside/roads.js)
+uniform sampler2D uRoadMap;
+uniform vec2 uRoadMin, uRoadSize;
+uniform float uRoadOn, uRoadReach, uRoadHalf;
+uniform vec3 uRoadColor;
 varying vec3 vColor;
 varying vec3 vN;
 varying vec3 vWorld;
@@ -105,6 +110,21 @@ void main() {
   albedo = mix(albedo, albedo * vec3(0.74, 0.76, 0.56), tuft * 0.85);
   float drift = (1.0 - smoothstep(0.0, 0.035, abs(shoreN - 0.2))) * smoothstep(0.45, 0.7, vnoise(p * 0.7 + 8.0)) * sandK;
   albedo *= 1.0 - 0.22 * drift;
+  // 흙길: 다져진 흙에 가까이서는 바퀴 자국 두 줄, 가운데와 길섶에 풀이 나 있어요. 물에는 칠하지 않아요.
+  vec2 ruv = (p - uRoadMin) / uRoadSize;
+  if (uRoadOn > 0.5 && ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) {
+    float rd = (1.0 - texture2D(uRoadMap, ruv).r) * uRoadReach;
+    float raa = max(fwidth(rd), 0.05);
+    float roadK = (1.0 - smoothstep(uRoadHalf - raa - 0.15, uRoadHalf + raa + 0.15, rd)) * smoothstep(0.05, 0.3, shoreN);
+    float rNear = 1.0 - smoothstep(15.0, 90.0, d);
+    vec3 dirt = uRoadColor * (0.88 + 0.24 * vnoise(p * 0.9)) * (0.92 + 0.16 * vnoise(p * 0.05));
+    float rut = (1.0 - smoothstep(0.12, 0.32, abs(rd - 0.75))) * rNear;
+    dirt *= 1.0 - 0.22 * rut;
+    float rMid = (1.0 - smoothstep(0.16, 0.4, rd)) * rNear;
+    float rRim = smoothstep(uRoadHalf - 0.55, uRoadHalf - 0.1, rd) * rNear * smoothstep(0.35, 0.65, vnoise(p * 1.7));
+    dirt = mix(dirt, albedo * 0.95, max(rMid * 0.7, rRim * 0.6));
+    albedo = mix(albedo, dirt, roadK);
+  }
   vec3 c = albedo * lightAt(n);
   // 물가 선은 화면 점마다 따져서 또렷해요. 물가 바로 위 모래는 젖어서 어두워요.
   float edge = max(fwidth(shoreN), 1e-4);
@@ -344,7 +364,18 @@ export function createOutsideShading(hazeDist) {
   const make = (vertexShader, fragmentShader, extra = {}, o = {}) =>
     new ShaderMaterial({ uniforms: { ...u, ...extra }, vertexShader, fragmentShader, ...o });
 
-  const terrain = make(TERRAIN_VERT, TERRAIN_FRAG, { uWater: { value: new Color(0x4c5a60) } }, { vertexColors: true });
+  const noRoad = new DataTexture(new Uint8Array([0]), 1, 1, RedFormat);
+  noRoad.needsUpdate = true;
+  const terrain = make(TERRAIN_VERT, TERRAIN_FRAG, {
+    uWater: { value: new Color(0x4c5a60) },
+    uRoadMap: { value: noRoad },
+    uRoadMin: { value: new Vector2() },
+    uRoadSize: { value: new Vector2(1, 1) },
+    uRoadOn: { value: 0 },
+    uRoadReach: { value: 3 },
+    uRoadHalf: { value: 2 },
+    uRoadColor: { value: new Color('#8d7859') }, // 마른 흙
+  }, { vertexColors: true });
   const bark = make(BARK_VERT, BARK_FRAG, {}, { vertexColors: true });
   const card = make(CARD_VERT, CARD_FRAG, {
     uAtlas: { value: null },
