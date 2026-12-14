@@ -4,8 +4,8 @@
 //         달리기는 오른쪽 아래의 달리기 버튼으로 켜고 꺼요. 걷는 중인지 달리는 중인지는 이동 막대 아래 글에 나와요.
 //         걷기와 둘러보기가 헷갈리지 않도록, 걷기는 이동 막대에서만 시작돼요.
 //   앉기·눕기: 의자를 누르면 앉고(둘러보면 의자가 함께 돌아요), 침대를 누르면 누워요. 누워서는 A·D(←·→)나
-//         화면 아래 버튼으로 돌아눕고, W·스페이스·「일어나기」로 일어나요. 앉아서는 걸으려 하면 일어나요.
-//         지금은 눈의 자리만 옮겨요. 몸의 움직임은 6단계(캐릭터)에서 만들어요(사용자 결정 22번).
+//         화면 아래 버튼으로 돌아눕고, W·스페이스·「일어나기」로 일어나요. 앉아서 이동하면 의자째 굴러가고,
+//         스페이스·「일어나기」로 일어나요. 몸(src/character/self.js)이 자세를 따라가요. 움직임은 6단계에서 다듬어요.
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { isTouchDevice } from '../ui/hud.js';
 
@@ -161,9 +161,30 @@ export function createPlayer(ctx) {
     refreshRest();
   }
 
+  // 앉은 채 이동하면 의자째 굴러가요(사용자 요청, 2026-12-14). 벽과 가구에 막혀요.
+  function rollChair(dt, f, r) {
+    const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
+    const tx = (-sin * f + cos * r) * rest.roll, tz = (-cos * f - sin * r) * rest.roll;
+    const k = 1 - Math.exp(-dt * (f || r ? 4 : 6)); // 바퀴라 천천히 출발하고 천천히 멈춰요
+    vel.x += (tx - vel.x) * k;
+    vel.z += (tz - vel.z) * k;
+    if (Math.hypot(vel.x, vel.z) < 1e-3) return;
+    const radius = Math.max(P.radius, rest.radius || 0);
+    const steps = Math.max(1, Math.ceil((Math.hypot(vel.x, vel.z) * dt) / 0.05));
+    let x = rest.x, z = rest.z;
+    for (let i = 0; i < steps; i++) {
+      const p = ctx.collision.resolve(x + (vel.x * dt) / steps, z + (vel.z * dt) / steps, radius);
+      x = p.x; z = p.z;
+    }
+    rest.x = pose.x = x;
+    rest.z = pose.z = z;
+    rest.onMove?.(x, z);
+  }
+
   function standUp() {
     if (!rest) return;
     const r = rest;
+    r.onStand?.();
     const spots = r.standAt ? r.standAt(pose.yaw) : [];
     const spot = spots.find((c) => ctx.collision.isFree(c.x, c.z, P.radius)) || r.before;
     startEase();
@@ -347,12 +368,12 @@ export function createPlayer(ctx) {
     }
   }
 
-  /** 앉거나 누워 있는 동안: 걷지 않고, 둘러보기만 해요. 앉아서 걸으려 하면 일어나요. */
+  /** 앉거나 누워 있는 동안: 걷지 않고 둘러봐요. 앉아서 이동하면 의자째 굴러가요. */
   function updateRest(dt) {
     const { f, r } = wish();
     if (rest.kind === 'sit') {
-      if (Math.hypot(f, r) > 0.5) { standUp(); apply(dt); return; }
       rest.onYaw?.(pose.yaw, dt);
+      if (rest.roll) rollChair(dt, f, r);
     } else {
       // 이동 막대를 앞으로 밀면 일어나요(돌아눕기는 화면 아래 버튼으로 해요).
       if (stick && f > 0.6) { standUp(); apply(dt); return; }

@@ -194,7 +194,12 @@ function staticShapes(layout, options) {
 export function createCollision(layout, options = {}) {
   const fixed = staticShapes(layout, { guardLocked: options.guardLocked !== false });
   const dynamic = new Map();
+  const ignored = new Set();
   let shapes = fixed;
+  const rebuild = () => {
+    const base = ignored.size ? fixed.filter((s) => !ignored.has(s.id)) : fixed;
+    shapes = dynamic.size ? [...base, ...dynamic.values()] : base;
+  };
 
   const n = { x: 0, z: 0 };
   // 가장 깊이 겹친 장애물과 그 깊이·방향 (findDeepest가 채워요)
@@ -341,7 +346,17 @@ export function createCollision(layout, options = {}) {
     setDynamic(id, shapeOrNull) {
       if (shapeOrNull == null) dynamic.delete(id);
       else dynamic.set(id, toDynamic(id, shapeOrNull));
-      shapes = dynamic.size ? [...fixed, ...dynamic.values()] : fixed;
+      rebuild();
+    },
+    /** 둥근 가구 하나를 옮겨요(바퀴 달린 의자). id는 'furniture:chair' 꼴이에요. */
+    moveFurniture(id, x, z) {
+      const s = fixed.find((f) => f.id === id);
+      if (s && s.type === 'circle' && allFinite(x, z)) { s.x = x; s.z = z; }
+    },
+    /** 이 가구를 잠깐 없는 셈 쳐요(앉아서 의자째 움직이는 동안 의자 자신). */
+    ignore(id, on) {
+      if (on) ignored.add(id); else ignored.delete(id);
+      rebuild();
     },
     /** 원(x, z, radius)을 모든 장애물 밖으로 내보낸 자리를 돌려줘요. passBelow: 윗면이 이 높이 이하인 가구는 지나가요. */
     resolve: (x, z, radius, below) => withPass(below, () => resolve(x, z, radius)),

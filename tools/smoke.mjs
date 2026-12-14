@@ -108,10 +108,28 @@ try {
       return Math.abs(d) < 0.05 && Math.abs(g.rotation.y - a.b) > 1;
     }, { n: ch.name, b: before }, 8000);
     check('앉아서 돌아보면 의자가 함께 돎', turned, `의자 ${before.toFixed(2)} → ${(await chairYaw()).toFixed(2)}`);
+    // 앉은 채 이동하면 의자째 굴러가요(막힌 쪽이면 다른 쪽으로 밀어 봐요).
+    const chairAt = () => page.evaluate((n) => { const g = window.__room.scene.getObjectByName(n); return { x: g.position.x, z: g.position.z }; }, ch.name);
+    let rolled = 0;
+    for (const key of ['KeyW', 'KeyD', 'KeyS', 'KeyA']) {
+      const c0 = await chairAt();
+      await page.keyboard.down(key);
+      await page.waitForTimeout(1200);
+      await page.keyboard.up(key);
+      await frames(page, 30);
+      const c1 = await chairAt();
+      rolled = Math.max(rolled, Math.hypot(c1.x - c0.x, c1.z - c0.z));
+      if (rolled > 0.3) break;
+    }
+    const stillSat = await page.evaluate(() => window.__room.player.resting === 'sit');
+    const cam = await pose(page), cNow = await chairAt();
+    check('앉은 채 의자째 굴러감', rolled > 0.15 && stillSat && Math.hypot(cam.x - cNow.x, cam.z - cNow.z) < 0.05, `${rolled.toFixed(2)} m`);
     await page.keyboard.press('Space');
     const stood = await until(page, () => window.__room.player.resting === null && window.__room.camera.position.y > 1.55, null, 8000);
-    const p = await pose(page);
-    check('스페이스로 의자에서 일어남', stood && Math.hypot(p.x - ch.x, p.z - ch.z) > 0.5, `의자에서 ${Math.hypot(p.x - ch.x, p.z - ch.z).toFixed(2)} m`);
+    const p = await pose(page), c2 = await chairAt();
+    check('스페이스로 의자에서 일어남', stood && Math.hypot(p.x - c2.x, p.z - c2.z) > 0.5, `의자에서 ${Math.hypot(p.x - c2.x, p.z - c2.z).toFixed(2)} m`);
+    const blocks = await page.evaluate((a) => !window.__room.collision.isFree(a.x, a.z, 0.2), c2);
+    check('굴러간 의자 자리가 막힘', blocks, `${c2.x.toFixed(2)}, ${c2.z.toFixed(2)}`);
   }
 
   // 눕기: 침대 옆에서 침대를 누르면 눕고, 오른쪽·왼쪽 키로 돌아눕고, W로 일어나 침대 옆에 서요.

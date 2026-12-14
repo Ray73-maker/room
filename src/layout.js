@@ -218,6 +218,7 @@ export const FURNITURE = {
     seatH: 0.46,
     seatedEye: 0.78, // 앉았을 때 좌판에서 눈까지(m, 키 173 cm 사람)
     standOff: 0.62, // 일어나면 의자 가운데에서 이만큼 떨어져 서요
+    rollSpeed: 0.6, // 앉은 채 의자째 굴러가는 빠르기(초속 m)
   },
   wardrobe: {
     name: '옷장', room: 'bed',
@@ -385,6 +386,7 @@ export const CAPTURE_SPOTS = [
   { id: 'bed', name: '침대 쪽', pos: [-1.8, 1.6, 4.4], look: [-2.1, 0.7, 0.6], fov: 68 },
   { id: 'mirror-self', name: '거울 앞(거울에 비친 나)', pos: [-1.45, 1.6, 3.31], look: [-2.94, 1.2, 3.31], fov: 62 },
   { id: 'look-down', name: '책상 방에서 내려다본 내 몸', pos: [1.4, 1.6, 2.4], look: [1.4, 0, 1.75], fov: 68 },
+  { id: 'shore', name: '남쪽 창에서 내려다본 강가', pos: [1.1, 1.6, 3.35], look: [1.1, -3.2, 14], fov: 62 },
   { id: 'exit', name: '현관문', pos: [1.35, 1.6, 2.7], look: [0.95, 1.1, 0], fov: 62 },
   { id: 'mirror', name: '거울 앞', pos: [-1.05, 1.6, 3.45], look: [-2.94, 1.15, 3.31], fov: 62 },
   { id: 'shelves', name: '옷장과 책장', pos: [-2.55, 1.6, 3.3], look: [-0.4, 1.0, 1.35], fov: 68 },

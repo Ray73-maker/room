@@ -34,30 +34,45 @@ export function create(ctx) {
     arm.add(w);
   }
   // 앉기: 좌판을 누르면 앉고, 앉아서 둘러보면 의자가 함께 돌아요(360도). 몸의 움직임은 6단계에서 만들어요.
-  const seat = { x: c.x, z: c.z, eyeY: c.seatH + c.seatedEye };
+  // 앉은 채 이동하면 의자째 굴러가요. 의자가 있는 자리는 그 기기에만 기억하지 않고, 다시 열면 책상 앞으로 돌아와요.
+  const id = 'furniture:chair';
   let shadowWait = 0;
+  const shadows = (dt) => {
+    shadowWait -= dt;
+    if (shadowWait <= 0) { shadowWait = 0.1; ctx.invalidate('shadows'); }
+  };
   ctx.interact.add(g, {
     id: 'chair',
     label: () => (ctx.player?.resting ? null : '의자에 앉기'),
     onUse: () => {
       if (ctx.player?.resting) return;
+      ctx.collision.ignore(id, true);
       ctx.player.sit({
-        ...seat,
+        x: g.position.x, z: g.position.z, eyeY: c.seatH + c.seatedEye,
+        roll: c.rollSpeed, radius: c.radius,
+        onMove(x, z) {
+          g.position.x = x;
+          g.position.z = z;
+          shadows(1 / 60);
+        },
+        onStand() {
+          ctx.collision.moveFurniture(id, g.position.x, g.position.z);
+          ctx.collision.ignore(id, false);
+        },
         onYaw(yaw, dt) {
           // 의자가 보는 쪽(앉은 사람 정면)을 따라 부드럽게 돌아요.
           let diff = yaw - g.rotation.y;
           diff = Math.atan2(Math.sin(diff), Math.cos(diff));
           if (Math.abs(diff) < 1e-4) return;
           g.rotation.y += diff * (1 - Math.exp(-dt * 10));
-          shadowWait -= dt;
-          if (shadowWait <= 0) { shadowWait = 0.1; ctx.invalidate('shadows'); }
+          shadows(dt);
         },
         // 일어나면 보던 쪽으로 한 걸음 나서요. 막혀 있으면 둘레를 돌며 빈 곳을 찾아요.
         standAt(yaw) {
           const out = [];
           for (const k of [0, 1, -1, 2, -2, 3, -3, 4]) {
             const a = yaw + (k * Math.PI) / 4;
-            out.push({ x: c.x - Math.sin(a) * c.standOff, z: c.z - Math.cos(a) * c.standOff });
+            out.push({ x: g.position.x - Math.sin(a) * c.standOff, z: g.position.z - Math.cos(a) * c.standOff });
           }
           return out;
         },
