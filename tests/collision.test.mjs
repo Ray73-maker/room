@@ -404,3 +404,20 @@ test('아무렇게나 수천 걸음을 걸어도 장애물 안이나 건물 밖�
     }
   }
 });
+
+test('침대: 바닥에서는 막히고, 뛰어서 발이 올라가 있으면 지나가 그 위에 설 수 있어요', () => {
+  const c = createCollision(layout);
+  const bed = layout.FURNITURE.bed;
+  const mx = (bed.x0 + bed.x1) / 2, mz = (bed.z0 + bed.z1) / 2;
+  // 바닥에 선 채로는 침대 한가운데에 설 수 없어요.
+  assert.equal(c.isFree(mx, mz, layout.PLAYER.radius, 0.06), false);
+  // 발이 0.2 m 떠 있고 무릎을 끌어올리면(0.3 m) 침대(0.5 m)를 막지 않아요.
+  assert.equal(c.isFree(mx, mz, layout.PLAYER.radius, 0.5), true);
+  // 발밑 높이: 침대 위는 침대 윗면, 침대 밖은 바닥이에요. 디딜 수 있는 높이보다 높은 윗면은 디디지 않아요.
+  assert.equal(c.groundAt(mx, mz, 0.56), bed.h);
+  assert.equal(c.groundAt(mx, mz, 0.06), 0);
+  assert.equal(c.groundAt(bed.x1 + 0.3, mz, 0.56), 0);
+  // 책상(0.73 m)은 점프로 닿지 않아요(발 0.4 + 0.3 = 0.7).
+  const desk = layout.FURNITURE.desk;
+  assert.equal(c.groundAt((desk.x0 + desk.x1) / 2, (desk.z0 + desk.z1) / 2, 0.7), 0);
+});

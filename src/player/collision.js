@@ -4,6 +4,8 @@
 //
 // 고정 장애물은 layout에서 만들어요: 벽 상자(문 자리는 비워 둠), 가구 자리.
 // 문짝처럼 움직이는 것은 문 쪽에서 setDynamic(id, shape)으로 알려 줘요.
+// 가구는 윗면 높이(top, layout의 h)를 가져요. 발이 그 높이 언저리까지 올라가 있으면 막지 않고,
+// groundAt으로 그 위에 설 수 있어요(뛰어서 침대 위에 올라가기, 2026-12-14). 벽처럼 높이가 없는 것은 늘 막아요.
 
 /** 이보다 얕게 겹친 것은 밀어내지 않아요(계산 오차 때문에 끝없이 밀지 않게). */
 const PUSH_TOL = 1e-9;
@@ -176,8 +178,11 @@ function staticShapes(layout, options) {
 
   for (const [key, f] of Object.entries(layout.FURNITURE ?? {})) {
     const id = `furniture:${key}`;
-    if (allFinite(f.x0, f.x1, f.z0, f.z1)) shapes.push(box(id, f.x0, f.x1, f.z0, f.z1));
-    else if (allFinite(f.x, f.z, f.radius)) shapes.push(circle(id, f.x, f.z, f.radius));
+    const shape = allFinite(f.x0, f.x1, f.z0, f.z1) ? box(id, f.x0, f.x1, f.z0, f.z1)
+      : allFinite(f.x, f.z, f.radius) ? circle(id, f.x, f.z, f.radius) : null;
+    if (!shape) continue;
+    if (Number.isFinite(f.h)) shape.top = f.h;
+    shapes.push(shape);
   }
   return shapes;
 }
@@ -196,10 +201,19 @@ export function createCollision(layout, options = {}) {
   const hit = { shape: null, depth: 0, nx: 0, nz: 0 };
   const settled = { x: 0, z: 0 };
 
+  // 윗면이 이 높이 이하인 가구는 막지 않아요(발이 그 위로 올라가 있는 동안). 부를 때마다 정해요.
+  let passBelow = -Infinity;
+  const withPass = (below, fn) => {
+    const before = passBelow;
+    passBelow = Number.isFinite(below) ? below : -Infinity;
+    try { return fn(); } finally { passBelow = before; }
+  };
+
   function findDeepest(x, z, radius) {
     hit.shape = null;
     hit.depth = 0;
     for (let i = 0; i < shapes.length; i++) {
+      if (shapes[i].top !== undefined && shapes[i].top <= passBelow) continue;
       const depth = radius - shapes[i].dist(shapes[i], x, z, n);
       if (depth > hit.depth) {
         hit.shape = shapes[i];
@@ -266,6 +280,16 @@ export function createCollision(layout, options = {}) {
     return findDeepest(x, z, radius) <= FREE_EPS;
   }
 
+  /** 발밑 높이: (x, z)가 윗면 안에 들고 윗면이 below 이하인 가구 가운데 가장 높은 윗면, 없으면 바닥 0 */
+  function groundAt(x, z, below = 0) {
+    let g = 0;
+    for (const s of shapes) {
+      if (s.top === undefined || s.top > below || s.top <= g) continue;
+      if (s.dist(s, x, z, n) < 0) g = s.top;
+    }
+    return g;
+  }
+
   function resolve(x, z, radius) {
     if (settle(x, z, radius)) return { x: settled.x, z: settled.z };
     // 좁은 틈에 끼어 밀어내기만으로는 못 나오는 자리예요. 가까운 곳부터 둘러보며 빈자리를 찾아요.
@@ -319,12 +343,14 @@ export function createCollision(layout, options = {}) {
       else dynamic.set(id, toDynamic(id, shapeOrNull));
       shapes = dynamic.size ? [...fixed, ...dynamic.values()] : fixed;
     },
-    /** 원(x, z, radius)을 모든 장애물 밖으로 내보낸 자리를 돌려줘요. */
-    resolve,
+    /** 원(x, z, radius)을 모든 장애물 밖으로 내보낸 자리를 돌려줘요. passBelow: 윗면이 이 높이 이하인 가구는 지나가요. */
+    resolve: (x, z, radius, below) => withPass(below, () => resolve(x, z, radius)),
     /** 그 자리에 설 수 있는지 알려 줘요. */
-    isFree,
+    isFree: (x, z, radius, below) => withPass(below, () => isFree(x, z, radius)),
     /** 걸어서 옮겨요(계약에 더한 것). 조작 쪽은 resolve 대신 이것을 써요. */
-    move,
+    move: (fromX, fromZ, toX, toZ, radius, below) => withPass(below, () => move(fromX, fromZ, toX, toZ, radius)),
+    /** 발밑 높이(가구 윗면이나 바닥 0). below보다 높은 윗면은 디딜 수 없어요. */
+    groundAt,
     /** 지금 계산에 쓰는 장애물 목록의 사본이에요(진단 화면용). */
     debugShapes() {
       return shapes.map(({ dist, ...rest }) => ({ ...rest }));

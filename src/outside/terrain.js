@@ -1,0 +1,211 @@
+// 창밖 땅의 모양이에요. 순수 계산만 해요(three를 쓰지 않아요). 시험에서도 불러 써요.
+// 좌표는 방과 같아요: +X 동쪽, +Z 남쪽, 미터. 높이 h는 해발(m)이에요.
+
+const M_PER_DEG_LAT = 110950;
+
+/** 위도·경도를 방 위치(site)를 가운데로 하는 미터 좌표로 바꿔요. */
+export function toLocal(site, lat, lon) {
+  const mPerDegLon = 111320 * Math.cos((site.lat * Math.PI) / 180);
+  return { x: (lon - site.lon) * mPerDegLon, z: -(lat - site.lat) * M_PER_DEG_LAT };
+}
+
+// ── 잔물결 무늬(값 잡음). 같은 자리에서는 늘 같은 값이에요.
+function hash(ix, iz) {
+  let n = (ix * 374761393 + iz * 668265263) | 0;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+function noise(x, z) {
+  const ix = Math.floor(x), iz = Math.floor(z);
+  const fx = x - ix, fz = z - iz;
+  const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+  const a = hash(ix, iz), b = hash(ix + 1, iz), c = hash(ix, iz + 1), d = hash(ix + 1, iz + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+/** 여러 크기의 잔물결을 겹친 값(0~1 언저리) */
+export function fbm(x, z, octaves = 4) {
+  let sum = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < octaves; i++) {
+    sum += amp * noise(x * f, z * f);
+    f *= 2.03;
+    amp *= 0.5;
+  }
+  return sum / (1 - Math.pow(0.5, octaves));
+}
+/** 능선처럼 뾰족한 무늬(0~1) */
+function ridged(x, z) {
+  let sum = 0, amp = 0.5, f = 1;
+  for (let i = 0; i < 4; i++) {
+    const n = 1 - Math.abs(noise(x * f, z * f) * 2 - 1);
+    sum += amp * n * n;
+    f *= 2.1;
+    amp *= 0.5;
+  }
+  return sum / 0.9375;
+}
+
+const smooth = (e0, e1, x) => {
+  const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * 지형 모형을 만들어요. sample(x, z)가 그 자리의 해발 높이와 물·모래 정도를 알려 줘요.
+ * O는 layout.js의 OUTSIDE, site는 sun.js의 SITE예요.
+ */
+export function createTerrainModel(O, site) {
+  const mountains = O.mountains.map(([name, lat, lon, h, r, island]) => ({ name, ...toLocal(site, lat, lon), h, r, island: !!island }));
+  const islands = O.islands.map(([name, lat, lon, a, b, deg, h]) => {
+    const p = toLocal(site, lat, lon);
+    const t = (deg * Math.PI) / 180;
+    return { name, x: p.x, z: p.z, a, b, c: Math.cos(t), s: Math.sin(t), h };
+  });
+  // 물길을 마디(선분)로 나눠 두고, 하구에서 잰 거리로 물높이를 정해요.
+  const segs = [];
+  for (const river of O.rivers) {
+    let along = 0;
+    const pts = river.points.map(([lat, lon, w]) => ({ ...toLocal(site, lat, lon), w }));
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p = pts[i], q = pts[i + 1];
+      const dx = q.x - p.x, dz = q.z - p.z;
+      const len = Math.hypot(dx, dz);
+      const reach = Math.max(p.w, q.w) / 2 + 1500;
+      segs.push({
+        han: !!river.han, slope: (river.slope || 0) / 1000, along,
+        x0: p.x, z0: p.z, dx, dz, len, w0: p.w, w1: q.w,
+        minX: Math.min(p.x, q.x) - reach, maxX: Math.max(p.x, q.x) + reach,
+        minZ: Math.min(p.z, q.z) - reach, maxZ: Math.max(p.z, q.z) + reach,
+      });
+      along += len;
+    }
+  }
+
+  const hanLevel = (x) => O.waterLevel + Math.max(0, x) * O.waterRisePerKmEast / 1000;
+
+  /** 가장 가까운 물가까지의 거리(물 안이면 음수)와 그 물의 높이 */
+  function nearestWater(x, z) {
+    let best = Infinity, level = O.waterLevel;
+    for (const s of segs) {
+      if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
+      let t = ((x - s.x0) * s.dx + (z - s.z0) * s.dz) / (s.len * s.len);
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px = s.x0 + s.dx * t, pz = s.z0 + s.dz * t;
+      const d = Math.hypot(x - px, z - pz) - (s.w0 + (s.w1 - s.w0) * t) / 2;
+      if (d < best) {
+        best = d;
+        level = s.han ? hanLevel(px) : O.waterLevel + s.slope * (s.along + s.len * t);
+      }
+    }
+    return { d: best, level };
+  }
+
+  /** 섬 안쪽 정도(1이면 섬 한가운데 쪽, 0이면 섬 밖) */
+  function islandAt(x, z) {
+    let best = null, bestK = 0;
+    for (const i of islands) {
+      const dx = x - i.x, dz = z - i.z;
+      const u = (dx * i.c + dz * i.s) / i.a, v = (-dx * i.s + dz * i.c) / i.b;
+      const e = Math.hypot(u, v);
+      const k = smooth(1.08, 0.86, e + (fbm(x / 220, z / 220, 2) - 0.5) * 0.18);
+      if (k > bestK) { bestK = k; best = { i, e }; }
+    }
+    return best ? { k: bestK, h: best.i.h, e: best.e } : null;
+  }
+
+  function mountainSum(x, z, onIsland) {
+    let sum = 0, top = 0, rock = 0;
+    for (const m of mountains) {
+      if (m.island !== onIsland) continue;
+      const dx = x - m.x, dz = z - m.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 9 * m.r * m.r) continue;
+      const t = Math.sqrt(d2) / m.r;
+      // 둥근 밑동 위에 능선 무늬를 얹어요. 높은 산일수록 바위가 드러나요.
+      const base = Math.exp(-2.2 * t * t);
+      const r0 = m.h > 250 ? 0.72 + 0.36 * ridged(x / 900 + m.r, z / 900) : 0.9 + 0.15 * fbm(x / 300, z / 300, 2);
+      const rough = 1 + (r0 - 1) * smooth(0, 0.3, t); // 꼭대기는 실제 높이에 맞추고, 비탈에 능선 무늬를 내요
+      const add = (m.h - O.waterLevel - 6) * base * rough;
+      sum += add;
+      if (add > top) top = add;
+      if (m.h > 300) rock = Math.max(rock, smooth(0.45, 0.85, add / m.h) * smooth(0.25, 0.6, ridged(x / 250, z / 250)));
+    }
+    // 산끼리 겹치는 곳이 지나치게 솟지 않게, 가장 높은 것에 나머지를 조금만 더해요.
+    return { h: top + 0.15 * (sum - top), rock };
+  }
+
+  /**
+   * 한 자리의 땅. h: 해발 높이, water: 물이면 1, sand: 모래톱·갈대밭 정도, rock: 바위 정도,
+   * shore: 물가에서 떨어진 거리(m), level: 가까운 물의 높이.
+   */
+  function sample(x, z) {
+    const w = nearestWater(x, z);
+    const shore = w.d;
+    // 강에서 멀수록 낮은 언덕이 솟아요. 강 둘레는 넓고 평평한 들판이에요.
+    const hillK = smooth(250, 2600, shore);
+    const land0 = w.level + 4 + 3 * fbm(x / 600, z / 600, 3) + O.hillAmplitude * hillK * (fbm(x / 2400 + 7, z / 2400, 4) - 0.25);
+    const mt = mountainSum(x, z, false);
+    let h = Math.max(land0, w.level + 3) + mt.h;
+    // 물가: 물 안은 바닥까지 파고, 둑은 완만하게 올라가요(산이 강가에 닿은 곳은 벼랑이 돼요).
+    const bank = w.level + 0.8 + Math.max(0, shore) * 0.07 + Math.max(0, shore - 90) * 0.6;
+    if (shore < 0) h = w.level - 2.5 + 2.5 * smooth(-25, 0, shore);
+    else h = Math.min(h, bank);
+    let water = shore < 0 ? 1 : 0;
+    let sand = smooth(160, 20, shore) * (1 - hillK);
+    let rock = mt.rock;
+
+    const isl = islandAt(x, z);
+    if (isl && isl.k > 0) {
+      const top = w.level + 0.6 + isl.h * (0.55 + 0.45 * (1 - Math.min(1, isl.e * isl.e))) + 1.2 * fbm(x / 120, z / 120, 2);
+      const hill = mountainSum(x, z, true);
+      const ih = w.level - 2.5 + (top - w.level + 2.5) * isl.k + hill.h * isl.k;
+      if (ih > h) {
+        h = ih;
+        water = ih < w.level + 0.05 ? 1 : 0;
+        // 섬 가장자리는 모래, 안쪽은 풀밭이에요.
+        sand = Math.max(smooth(0.72, 0.98, isl.e), 0.12) * (1 - smooth(8, 25, hill.h));
+        rock = Math.max(rock, smooth(10, 30, hill.h) * 0.5);
+      }
+    }
+    return { h, water, sand, rock, shore, level: w.level };
+  }
+
+  return { sample, mountains, islands, segs };
+}
+
+/**
+ * 가운데가 촘촘하고 바깥이 성긴 둥근 격자의 점 자리(x, z)를 만들어요.
+ * 0번 점은 한가운데, 그 뒤로 ring마다 segments개씩이에요.
+ */
+export function polarGrid(rings, segments, r0, radius) {
+  const k = Math.log(radius / r0) / (rings - 1);
+  const xs = new Float32Array(1 + rings * segments);
+  const zs = new Float32Array(xs.length);
+  let n = 1;
+  for (let i = 0; i < rings; i++) {
+    const r = r0 * Math.exp(k * i);
+    // 칸마다 반 칸씩 엇갈리게 놓아 삼각형이 고르게 나와요.
+    const off = (i % 2) * 0.5;
+    for (let j = 0; j < segments; j++) {
+      const a = ((j + off) / segments) * Math.PI * 2;
+      xs[n] = Math.cos(a) * r;
+      zs[n] = Math.sin(a) * r;
+      n++;
+    }
+  }
+  const index = [];
+  for (let j = 0; j < segments; j++) index.push(0, 1 + ((j + 1) % segments), 1 + j);
+  for (let i = 0; i < rings - 1; i++) {
+    const a = 1 + i * segments, b = a + segments;
+    for (let j = 0; j < segments; j++) {
+      const j1 = (j + 1) % segments;
+      index.push(a + j, a + j1, b + j);
+      index.push(a + j1, b + j1, b + j);
+    }
+  }
+  return { xs, zs, index };
+}
+
+/** 지구가 둥글어서 멀리 있는 것이 내려가 보이는 양(m). 빛이 휘는 것(0.87)도 넣었어요. */
+export function curvatureDrop(d) {
+  return (d * d * 0.87) / (2 * 6371000);
+}

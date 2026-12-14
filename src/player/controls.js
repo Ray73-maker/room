@@ -53,8 +53,14 @@ export function createPlayer(ctx) {
   let runOn = false; // 달리기 버튼으로 켠 상태
   let fovNow = ctx.camera.fov;
   const baseFov = ctx.camera.fov; // 가로 화면에서의 세로 시야각(도)
-  let jumpY = 0;
-  let jumpV = 0;
+  // 발 높이(바닥 0)와 위아래 빠르기. 침대처럼 낮은 가구 위에 올라서 있으면 발이 그 윗면에 있어요.
+  let feet = 0;
+  let feetV = 0;
+  let ground = 0;
+  const onGround = () => feet <= ground + 1e-4 && feetV <= 0;
+  // 서서 걸을 때 그냥 넘는 턱 높이와, 공중에서 무릎을 끌어올려 올라서는 높이
+  const STEP_UP = 0.06, CLIMB = 0.3;
+  const passBelow = () => feet + (onGround() ? STEP_UP : CLIMB);
 
   const keys = new Set();
   let locked = false;
@@ -75,7 +81,7 @@ export function createPlayer(ctx) {
 
   function apply() {
     const top = ctx.layout.CEILING_H - 0.12;
-    ctx.camera.position.set(pose.x, Math.min(eye + jumpY, top), pose.z);
+    ctx.camera.position.set(pose.x, Math.min(feet + eye, top), pose.z);
     ctx.camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
   }
   apply();
@@ -84,13 +90,17 @@ export function createPlayer(ctx) {
     enabled: true,
     get crouching() { return crouching; },
     get running() { return isRunning(); },
-    get airborne() { return jumpY > 0; },
+    get airborne() { return !onGround(); },
+    /** 발 높이(바닥이면 0, 침대 위면 침대 윗면) */
+    get feet() { return feet; },
     update,
     get stickHome() { return touchUi ? { ...home } : null; },
     getPose: () => ({ ...pose }),
     setPose(next) {
       Object.assign(pose, next);
       vel.x = vel.z = 0;
+      feet = ground = ctx.collision.groundAt(pose.x, pose.z, Number.isFinite(next.feet) ? next.feet : 0);
+      feetV = 0;
       apply();
     },
     jump,
@@ -108,10 +118,9 @@ export function createPlayer(ctx) {
   }
 
   function jump() {
-    if (!active() || jumpY > 0) return;
+    if (!active() || !onGround()) return;
     if (crouching) { crouching = false; refreshButtons(); return; }
-    jumpV = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT);
-    jumpY = 1e-4;
+    feetV = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT);
   }
 
   function isRunning() {
@@ -156,15 +165,18 @@ export function createPlayer(ctx) {
     for (let i = 0; i < steps; i++) {
       const nx = pose.x + (vel.x * dt) / steps;
       const nz = pose.z + (vel.z * dt) / steps;
-      const fixed = ctx.collision.resolve(nx, nz, P.radius);
+      const fixed = ctx.collision.resolve(nx, nz, P.radius, passBelow());
       pose.x = fixed.x;
       pose.z = fixed.z;
     }
 
-    if (jumpY > 0) {
-      jumpV -= GRAVITY * dt;
-      jumpY += jumpV * dt;
-      if (jumpY <= 0) { jumpY = 0; jumpV = 0; }
+    // 발밑: 침대 위로 넘어가면 그 윗면에 올라서고, 가장자리 밖으로 나가면 바닥으로 떨어져요.
+    ground = ctx.collision.groundAt(pose.x, pose.z, passBelow());
+    if (feet < ground) { feet = ground; feetV = 0; }
+    if (feet > ground || feetV > 0) {
+      feetV -= GRAVITY * dt;
+      feet += feetV * dt;
+      if (feet <= ground) { feet = ground; feetV = 0; }
     }
     const targetEye = crouching ? CROUCH_EYE : P.eyeHeight;
     eye += (targetEye - eye) * (1 - Math.exp(-dt * 9));

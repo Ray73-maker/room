@@ -28,7 +28,7 @@ import { createPlayer } from '../player/controls.js';
 /** 걸어 다닐 때의 세로 시야각(도). 좁은 방이라 조금 넓게 잡아요. */
 export const DEFAULT_FOV = 68;
 const NEAR = 0.04;
-const FAR = 400;
+const FAR = 60000; // 창밖의 먼 산까지 보여요
 
 const INVALIDATE_KINDS = ['shadows', 'gi', 'env'];
 

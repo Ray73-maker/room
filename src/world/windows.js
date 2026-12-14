@@ -5,6 +5,9 @@
 //   - 다 올렸으면 어디를 눌러도 내리고, 다 내렸으면 어디를 눌러도 올려요.
 //   - 다 내리면 날개가 누워서 창을 가려요. 걷어 올린 날개는 아래 막대 위에 겹쳐 쌓여요.
 // 상태 값: blind.<창>.raised 는 가려는 자리(올린 정도 0~1), blind.<창>.t 는 지금 움직이는 중의 값이에요.
+//
+// 창은 열 수 있어요(사용자가 정함, 2026-12-14). 방 쪽 짝의 잠금쇠 언저리를 누르면 그 짝이 바깥 짝 쪽으로 밀려 열리고,
+// 방충망이 열린 자리를 덮어요. 다시 누르면 닫혀요. 상태 값: window.<창>.open (참이면 열림)
 import { Group, InstancedMesh, MathUtils, MeshBasicMaterial, Object3D, PlaneGeometry } from 'three';
 import { box, wallMapper, wallsById } from './util.js';
 
@@ -61,7 +64,8 @@ export function create(ctx) {
     b(w.a1 - FRAME, w.a1, w.sill, w.head, 0.06, 0.17, frameMat);
     // 미닫이 두 짝: 방 쪽 레일의 짝과 바깥 레일의 짝이 가운데에서 겹쳐요(사용자가 정한 흰 샷시 미닫이창).
     const v0 = w.sill + FRAME, v1 = w.head - FRAME;
-    const sash = (u0, u1, n0, n1) => {
+    const sash = (u0, u1, n0, n1, list = []) => {
+      const b = (...a) => { const mesh = bw(...a); list.push(mesh); return mesh; };
       b(u0, u1, v0, v0 + SASH, n0, n1, frameMat);
       b(u0, u1, v1 - SASH, v1, n0, n1, frameMat);
       b(u0, u0 + SASH, v0 + SASH, v1 - SASH, n0, n1, frameMat);
@@ -75,14 +79,46 @@ export function create(ctx) {
       b(u0 + SASH, u1 - SASH, v1 - SASH - GASKET, v1 - SASH, p0, p1, gm, o);
       b(u0 + SASH, u0 + SASH + GASKET, v0 + SASH + GASKET, v1 - SASH - GASKET, p0, p1, gm, o);
       b(u1 - SASH - GASKET, u1 - SASH, v0 + SASH + GASKET, v1 - SASH - GASKET, p0, p1, gm, o);
+      return list;
     };
+    const bw = (u0, u1, v0, v1, n0, n1, material, o) => b(u0, u1, v0, v1, n0, n1, material, { moving: true, ...o });
     const meet = mid + SASH_OVERLAP / 2;
-    sash(w.a0 + FRAME, meet, 0.07, 0.105); // 방 쪽 짝
+    const roomSash = sash(w.a0 + FRAME, meet, 0.07, 0.105); // 방 쪽 짝(열리는 짝)
     sash(mid - SASH_OVERLAP / 2, w.a1 - FRAME, 0.115, 0.15); // 바깥 짝
     // 잠금쇠: 방 쪽 짝이 맞물리는 틀에 붙은 받침과 반달 손잡이
     const latch = ctx.materials.get('latch'), ly = Math.min(LATCH_Y, (v0 + v1) / 2);
-    b(meet - SASH + 0.004, meet - 0.004, ly - 0.02, ly + 0.02, 0.058, 0.07, latch, { cast: false, r: 0.003 });
-    b(meet - SASH - 0.012, meet - SASH + 0.016, ly - 0.007, ly + 0.007, 0.05, 0.058, latch, { cast: false, r: 0.004 });
+    roomSash.push(bw(meet - SASH + 0.004, meet - 0.004, ly - 0.02, ly + 0.02, 0.058, 0.07, latch, { cast: false, r: 0.003 }));
+    roomSash.push(bw(meet - SASH - 0.012, meet - SASH + 0.016, ly - 0.007, ly + 0.007, 0.05, 0.058, latch, { cast: false, r: 0.004 }));
+
+    // ── 창 여닫기: 잠금쇠 언저리(손잡이 줄)를 누르면 방 쪽 짝이 바깥 짝 앞으로 밀려가요.
+    const keyOpen = `window.${w.id}.open`;
+    const travel = Math.min(meet - (w.a0 + FRAME) - 0.03, w.a1 - FRAME - meet);
+    const axis = wall.along === 'x' ? 'x' : 'z';
+    const handle = bw(meet - SASH - 0.045, meet + 0.005, ly - 0.12, ly + 0.12, -0.008, 0.05, hitMat, { cast: false, recv: false });
+    handle.name = `${w.name} 여닫는 손잡이`;
+    handle.userData.noAO = true;
+    roomSash.push(handle);
+    const sashBase = roomSash.map((mesh) => mesh.position[axis]);
+    let openNow = ctx.state.get(keyOpen) ? 1 : 0;
+    const placeSash = () => {
+      const e = smoothstep(openNow, 0, 1);
+      roomSash.forEach((mesh, i) => { mesh.position[axis] = sashBase[i] + travel * e; });
+    };
+    placeSash();
+    ctx.interact.add(handle, {
+      id: `window.${w.id}`,
+      label: () => (ctx.state.get(keyOpen) ? '창 닫기' : '창 열기'),
+      onUse: () => ctx.state.set(keyOpen, !ctx.state.get(keyOpen)),
+    });
+    updaters.push((dt) => {
+      const target = ctx.state.get(keyOpen) ? 1 : 0;
+      if (openNow === target) return;
+      const step = dt / L.WINDOW_OPEN_SEC;
+      openNow = openNow < target ? Math.min(target, openNow + step) : Math.max(target, openNow - step);
+      placeSash();
+      if (openNow === target) ctx.invalidate('all');
+      else ctx.invalidate('shadows');
+    });
     // 방충망: 바깥 레일 너머, 방 쪽 짝 자리를 덮어요(사용자가 고름, 2026-12-13).
     const screen = b(w.a0 + FRAME, meet, v0, v1, 0.156, 0.158, ctx.materials.get('insectScreen'), { cast: false, recv: false, name: `${w.name} 방충망` });
     screen.userData.noAO = true;

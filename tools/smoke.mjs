@@ -5,6 +5,7 @@
 import { createRequire } from 'node:module';
 import { build } from './build.mjs';
 import { startServer } from './serve.mjs';
+import * as layout from '../src/layout.js';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 await build({ minify: false, sourcemap: false });
@@ -66,6 +67,28 @@ try {
   await page.keyboard.press('Space');
   check('스페이스로 뛰어오름', await until(page, () => window.__maxEyeY > 1.75, null, 5000));
   check('다시 내려옴', await until(page, () => window.__room.camera.position.y < 1.61));
+
+  // 침대: 걸어가며 뛰면 침대 위에 올라서고, 가장자리 밖으로 걸어 나가면 바닥으로 내려와요.
+  {
+    const bed = layout.FURNITURE.bed;
+    await setPose(page, { x: (bed.x0 + bed.x1) / 2, z: bed.z1 + 0.4, yaw: 0, pitch: 0 });
+    await frames(page, 3);
+    await page.keyboard.down('KeyW');
+    await sleep(150);
+    await page.keyboard.press('Space');
+    const up = await until(page, (h) => window.__room.player.feet >= h - 0.01 && !window.__room.player.airborne, bed.h, 5000);
+    await page.keyboard.up('KeyW');
+    check('걸어가며 뛰어서 침대 위에 올라섬', up, `발 높이 ${(await page.evaluate(() => window.__room.player.feet)).toFixed(2)}`);
+    await page.keyboard.down('KeyS');
+    const down = await until(page, () => window.__room.player.feet === 0 && !window.__room.player.airborne, null, 6000);
+    await page.keyboard.up('KeyS');
+    check('침대 밖으로 걸어 나가 바닥으로 내려옴', down);
+    await setPose(page, { x: (bed.x0 + bed.x1) / 2, z: bed.z1 + 0.4, yaw: 0, pitch: 0 });
+    await page.keyboard.down('KeyW');
+    await sleep(1500);
+    await page.keyboard.up('KeyW');
+    check('뛰지 않으면 침대에 막힘', (await page.evaluate(() => window.__room.player.feet)) === 0 && (await pose(page)).z > bed.z1 + 0.15);
+  }
 
   await setPose(page, { x: 1.0, z: 0.5, yaw: 0, pitch: -0.2 });
   await frames(page, 3);
@@ -136,6 +159,16 @@ try {
     await mode('closed');
     await page.keyboard.press('KeyE');
     check('책이 있던 자리를 눌러 다시 꽂음', (await mode('idle')) && (await book()).held === null);
+    // 든 책은 책장의 다른 빈 곳을 눌러도 꽂혀요(제자리가 아니어도 돼요).
+    await setPose(page, { x: -0.95, z: 1.3, yaw: -0.502, pitch: -0.47 });
+    await sleep(300);
+    await page.keyboard.press('KeyE');
+    await mode('closed');
+    await setPose(page, { x: -0.95, z: 1.3, yaw: -Math.PI / 2, pitch: -0.523 });
+    await sleep(300);
+    await page.keyboard.press('KeyE');
+    const moved = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('room-book-places-v1') || '{}')['hightop-physics']; } catch { return null; } });
+    check('책장의 다른 빈 곳을 눌러 꽂음', (await mode('idle')) && moved && moved.z > 1.0, JSON.stringify(moved));
   }
 
   // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
@@ -158,18 +191,33 @@ try {
   await page.keyboard.press('KeyE');
   await sleep(300);
   check('멀리서는 블라인드가 움직이지 않음', (await blind()).target === 0.5);
-  await setPose(page, { x: 1.1, z: 3.3, yaw: Math.PI, pitch: 0.3 }); // 날개가 걸린 위쪽을 봐요
+  await setPose(page, { x: 1.5, z: 3.3, yaw: Math.PI, pitch: 0.3 }); // 날개가 걸린 위쪽을 봐요(가운데 잠금쇠 줄은 창 여닫기예요)
   await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('블라인드를 다 올림', (await blind()).target === 1 && (await blindAt(1)), JSON.stringify(await blind()));
   await page.keyboard.press('KeyE');
   check('다 올린 블라인드를 누르면 반쯤 내려옴', (await blind()).target === 0.5 && (await blindAt(0.5)), JSON.stringify(await blind()));
-  await setPose(page, { x: 1.1, z: 3.3, yaw: Math.PI, pitch: -0.4 }); // 날개 아래 빈 창을 봐요
+  await setPose(page, { x: 1.5, z: 3.3, yaw: Math.PI, pitch: -0.4 }); // 날개 아래 빈 창을 봐요
   await frames(page, 3);
   await page.keyboard.press('KeyE');
   check('빈 창을 누르면 블라인드를 다 내림', (await blind()).target === 0 && (await blindAt(0)), JSON.stringify(await blind()));
   await page.keyboard.press('KeyE');
   check('다 내린 블라인드를 누르면 반쯤 올라감', (await blind()).target === 0.5 && (await blindAt(0.5)), JSON.stringify(await blind()));
+
+  // 창: 잠금쇠 언저리를 누르면 방 쪽 짝이 밀려 열리고, 다시 누르면 닫혀요.
+  {
+    const south = layout.WINDOWS.find((w) => w.id === 'south');
+    const meet = (south.a0 + south.a1) / 2 + 0.025;
+    await setPose(page, { x: meet - 0.04, z: 3.4, yaw: Math.PI, pitch: Math.atan2(1.45 - 1.6, 3.8 - 3.4) });
+    await frames(page, 3);
+    await page.keyboard.press('KeyE');
+    check('잠금쇠 쪽을 눌러 창을 엶', (await state(page, 'window.south.open')) === true);
+    await sleep(1500);
+    await setPose(page, { x: meet - 0.04 + Math.min(meet - (south.a0 + 0.06) - 0.03, south.a1 - 0.06 - meet), z: 3.4, yaw: Math.PI, pitch: Math.atan2(1.45 - 1.6, 3.8 - 3.4) });
+    await frames(page, 3);
+    await page.keyboard.press('KeyE');
+    check('밀려간 손잡이를 다시 눌러 창을 닫음', (await state(page, 'window.south.open')) === false);
+  }
 
   // 사이 문: 닫으면 막히고, 열면 지나가요.
   await setPose(page, { x: -0.6, z: 3.2, yaw: Math.PI, pitch: -0.25 });
