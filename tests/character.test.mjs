@@ -77,3 +77,13 @@ test('걸음새: 뒤꿈치로 닿고, 디딘 동안 발바닥이 평평하고, �
   const run = gait(4.2, 1);
   assert.ok(run.knee > 90, '달리면 무릎이 더 굽어요');
 });
+
+test('걸음을 여러 번 적용해도 엉덩이 흔들림이 쌓이지 않아요(몸이 기울거나 눕지 않아요)', () => {
+  const body = createBody(DEFAULT_LOOK);
+  const w = { stand: 1, crouch: 0, sit: 0, lie: 0 };
+  for (let i = 0; i < 600; i++) applyPose(body.bones, w, { pitch: 0, walk: { phase: i * 0.08, amount: 1, run: 0 } });
+  const h = body.bones.hips.rotation;
+  for (const v of [h.x, h.y, h.z]) assert.ok(Math.abs(v) < 0.1, `엉덩이 회전 ${v}`);
+  applyPose(body.bones, w, { pitch: 0 });
+  for (const v of [h.x, h.y, h.z]) assert.equal(v, 0);
+});

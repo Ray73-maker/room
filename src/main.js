@@ -81,6 +81,7 @@ function start() {
       for (const part of parts) part.update?.(dt);
       ctx.player.update(dt);
       if (spot && params.capture) ctx.camera.position.set(...spot.pos);
+      for (const part of parts) part.afterPlayer?.(dt);
       ctx.runUpdaters(dt);
       ctx.interact.update?.(dt);
       ctx.hud.update(dt);

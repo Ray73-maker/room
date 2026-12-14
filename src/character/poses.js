@@ -82,6 +82,9 @@ export function gait(q, r = 0) {
  * look: { pitch, yaw } 고개를 위아래(+는 위)·좌우로 돌리는 각도
  */
 export function applyPose(bones, weights, look = {}) {
+  // 자세 표에 없는 뼈(엉덩이 등)도 매번 처음 자세로 되돌려요. 걸음의 엉덩이 흔들림을 += 로 더하는데,
+  // 되돌리지 않으면 프레임마다 쌓여서 몸 전체가 기울고 비틀렸어요(2026-12-14 사용자 영상: 다리가 노 젓듯 돌았어요).
+  for (const b of Object.values(bones)) b?.rotation?.set(0, 0, 0);
   for (const name of NAMES) {
     const b = bones[name];
     if (!b) continue;
