@@ -2,7 +2,7 @@
 // - 햇빛과 하늘빛은 src/lighting/basic.js가 매 프레임 채우는 ctx.sun과 하늘색(ctx.scene.background)을 따라요.
 // - 먼 곳은 하늘의 지평선 색으로 푸르스름하게 흐려져요(공기 원근).
 // - 질감은 그림 파일 없이 셰이더 안의 잡음으로 만들어요(풀결, 숲의 우듬지, 물결).
-import { Color, DoubleSide, ShaderMaterial, Vector3 } from 'three';
+import { Color, DoubleSide, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 
 const NOISE = /* glsl */ `
 float hash12(vec2 p) {
@@ -276,17 +276,55 @@ void main() {
 
 const SKY_FRAG = /* glsl */ `
 #include <common>
+${NOISE}
 uniform vec3 uHorizon;
 uniform vec3 uZenith;
 uniform vec3 uSunDir;
 uniform vec3 uSun;
+uniform vec4 uCloud; // 구름 덮인 비율: x 낮은 구름, y 중간 구름, z 높은 구름(새털구름), w 전체
+uniform vec2 uWind;  // 바람에 밀려간 거리(m)
 varying vec3 vDir;
+float fbm5(vec2 p) {
+  float a = 0.5, s = 0.0;
+  for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(13.7, 7.1); a *= 0.5; }
+  return s / 0.96875;
+}
+// 높이 h(m)의 구름 판 하나. 돌려주는 값: x 그늘(0 밝음~1 어두움), y 짙기(0~1), z 떨어진 거리(m)
+vec3 cloudLayer(vec3 d, float h, float cover, float scale, vec2 stretch, float seed) {
+  if (cover < 0.005 || d.y < 0.012) return vec3(0.0);
+  float dist = h / d.y;
+  vec2 p = (d.xz * dist + uWind * (h / 1500.0)) / scale * stretch + seed;
+  float n = fbm5(p);
+  // 덮인 비율이 cover쯤 되게 문턱을 정해요(잡음 값은 0.5 둘레에 몰려 있어요).
+  float th = mix(0.7, 0.3, cover);
+  float dens = smoothstep(th, th + 0.1 + 0.12 * cover, n);
+  // 해 쪽으로 조금 옮긴 곳이 짙으면 해를 등진 그늘진 쪽이에요.
+  float n2 = fbm5(p + normalize(uSunDir.xz + 1e-4) * 0.3);
+  float shade = smoothstep(th - 0.05, th + 0.3, n2);
+  return vec3(shade, dens, dist);
+}
 void main() {
   vec3 d = normalize(vDir);
   float up = clamp(d.y, 0.0, 1.0);
   vec3 c = mix(uHorizon, uZenith, pow(up, 0.5));
   // 해 둘레가 조금 밝아요.
-  c += uSun * 0.012 * pow(max(dot(d, uSunDir), 0.0), 6.0);
+  float toward = max(dot(d, uSunDir), 0.0);
+  c += uSun * 0.012 * pow(toward, 6.0);
+  // 구름: 높은 새털구름 → 중간 구름 → 낮은 뭉게구름 차례로 덮어요. 실제 날씨의 구름 양을 따라요.
+  if (uCloud.w > 0.005 && d.y > 0.0) {
+    float lum = dot(uHorizon, vec3(0.3, 0.59, 0.11));
+    vec3 lit = vec3(lum) * 1.3 + uSun * 0.04; // 해를 받은 쪽: 하늘보다 밝은 흰색(해 질 녘에는 해 빛깔)
+    vec3 dark = vec3(lum) * mix(0.92, 0.5, uCloud.w); // 그늘진 아랫면: 많이 덮일수록 어두운 잿빛
+    vec3 silver = uSun * 0.03 * pow(toward, 10.0); // 해 가까이 구름 가장자리가 밝게 빛나요
+    vec3 hi = cloudLayer(d, 9000.0, uCloud.z, 7000.0, vec2(0.3, 2.6), 71.0);
+    vec3 mi = cloudLayer(d, 4200.0, uCloud.y, 3200.0, vec2(1.0, 1.4), 31.0);
+    vec3 lo = cloudLayer(d, 1600.0, uCloud.x, 2200.0, vec2(1.0), 0.0);
+    // 멀리 있는 구름은 지평선 쪽으로 흐려져요.
+    float fh = exp(-hi.z / 60000.0), fm = exp(-mi.z / 45000.0), fl = exp(-lo.z / 30000.0);
+    c = mix(c, mix(lit, uHorizon, 1.0 - fh) * 1.02, hi.y * 0.55 * fh);
+    c = mix(c, mix(mix(lit, dark, mi.x * 0.7) + silver * (1.0 - mi.y), uHorizon, 1.0 - fm), mi.y * 0.9 * fm);
+    c = mix(c, mix(mix(lit, dark, lo.x * 0.85) + silver * (1.0 - lo.y), uHorizon, 1.0 - fl), lo.y * fl);
+  }
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -316,7 +354,10 @@ export function createOutsideShading(hazeDist) {
     uPineColor: { value: new Color() },
     uWillowColor: { value: new Color() },
   }, { side: DoubleSide });
-  const sky = make(SKY_VERT, SKY_FRAG, {}, { depthWrite: false, side: 1 /* BackSide */ });
+  const sky = make(SKY_VERT, SKY_FRAG, {
+    uCloud: { value: new Vector4() },
+    uWind: { value: new Vector2() },
+  }, { depthWrite: false, side: 1 /* BackSide */ });
 
   const ZENITH = new Color(0.55, 0.68, 0.95);
   function update(ctx, dt) {
@@ -332,6 +373,15 @@ export function createOutsideShading(hazeDist) {
       u.uAmb.value.copy(bg).multiplyScalar(3.0); // 하늘 전체에서 오는 빛(하늘 밝기 × π 어림)
     }
     u.uTime.value = (u.uTime.value + dt) % 3600;
+    // 구름: 실제 날씨의 구름 양, 바람에 밀려 흘러가요(높은 곳은 땅바닥 바람보다 2.5배쯤 빨라요).
+    const w = ctx.weather;
+    if (w) {
+      sky.uniforms.uCloud.value.set(w.low, w.mid, w.high, w.cover);
+      const toward = ((w.windDir + 180) * Math.PI) / 180, v = Math.min(25, Math.max(2, w.windSpeed * 2.5));
+      const wind = sky.uniforms.uWind.value;
+      wind.x = (wind.x - Math.sin(toward) * v * dt) % 200000;
+      wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
+    }
   }
   return { terrain, bark, card, sky, uniforms: u, update };
 }

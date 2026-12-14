@@ -77,6 +77,7 @@ function start() {
     // 한 프레임에서 오류가 나도 다음 프레임은 계속 그려요. 같은 오류를 매 프레임 쌓지 않게 처음 몇 번만 적어요.
     try {
       ctx.time.update(dt);
+      ctx.weather.update(dt);
       for (const part of parts) part.update?.(dt);
       ctx.player.update(dt);
       if (spot && params.capture) ctx.camera.position.set(...spot.pos);
@@ -151,6 +152,7 @@ function makeDebug(ctx) {
       `한 장 ${ms.toFixed(1)} ms (초당 ${(1000 / ms).toFixed(0)}장) · 화소 배율 ${ctx.view.pixelRatio.toFixed(2)} · 품질 ${ctx.quality.tier}`,
       `그리기 ${s.calls}번 · 삼각형 ${s.triangles} · 질감 ${s.textures} · 셰이더 ${s.programs}`,
       `시각 ${formatClock(ctx.time.now(), true)} · 해 방위각 ${ctx.sun.azimuth.toFixed(1)}° 고도 ${ctx.sun.elevation.toFixed(1)}°`,
+      `구름 ${Math.round(ctx.weather.cover * 100)}% (낮은 ${Math.round(ctx.weather.low * 100)} · 중간 ${Math.round(ctx.weather.mid * 100)} · 높은 ${Math.round(ctx.weather.high * 100)}) · 바람 ${ctx.weather.windSpeed.toFixed(1)} m/s ${Math.round(ctx.weather.windDir)}° · ${{ live: '실제 날씨', param: '주소 값', default: '받아 오지 못함(기본값)' }[ctx.weather.source]}`,
       `자리 x ${pose.x.toFixed(2)} z ${pose.z.toFixed(2)} · 방향 ${((pose.yaw * 180) / Math.PI).toFixed(0)}°`,
       `float 그리기 ${ext('EXT_color_buffer_float')} · half float 그리기 ${ext('EXT_color_buffer_half_float')} · float 부드럽게 ${ext('OES_texture_float_linear')}`,
       `반사광 ${ctx.gi ? (ctx.gi.half ? '켬(half float)' : '켬') + ' · 측정점 ' + ctx.gi.probes + (ctx.gi.pending ? ' · 계산 중(남은 일 ' + ctx.gi.pending + ')' : '') : '끔'} · 후처리 ${ctx.post ? '켬' + (ctx.post.gtao ? '' : '(구석 그늘 끔)') : '끔'} · 노출 ${ctx.renderer.toneMappingExposure.toFixed(2)}`,

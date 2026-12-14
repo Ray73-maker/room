@@ -101,6 +101,7 @@ export function create(ctx) {
   const lastShadowDir = new Vector3(0, -1, 0);
   let lastShadowVersion = -1;
   const hit = new Vector3();
+  const grey = new Color();
   // 첫 프레임에는 벽과 가구가 막 놓인 참이에요. 반사광과 노출은 방이 다 갖춰진 둘째 프레임부터 계산해요.
   // (방이 비어 있을 때 반사광을 계산하면 측정점이 사방에서 하늘만 보게 돼요.)
   let frameNo = 0;
@@ -114,7 +115,10 @@ export function create(ctx) {
     const dayFactor = smoothstep(el, -6, 6);
     const low = clamp(1 - el / 30, 0, 1);
 
-    const sunPower = 5.5 * smoothstep(el, -1, 8) * (0.5 + 0.5 * smoothstep(el, 0, 30));
+    // 흐린 날은 구름이 해를 가려 햇빛(그림자 지는 빛)이 약해지고 하늘이 잿빛이 돼요(src/app/weather.js).
+    const wx = ctx.weather;
+    const overcast = wx ? smoothstep(clamp(wx.low * 0.9 + wx.mid * 0.6 + wx.high * 0.12, 0, 1), 0.35, 1.0) : 0;
+    const sunPower = 5.5 * smoothstep(el, -1, 8) * (0.5 + 0.5 * smoothstep(el, 0, 30)) * (1 - 0.88 * overcast);
     sun.color.setRGB(1, 0.94 - 0.2 * low, 0.86 - 0.42 * low);
     sun.intensity = sunPower;
     // 해가 진 뒤에는 빛이 아래에서 올라오지 않게 방향을 지평선 위로 붙들어 둬요.
@@ -173,7 +177,11 @@ export function create(ctx) {
     ctx.scene.environmentIntensity = gi ? 0.1 * dayFactor : 0.03 * lit + 0.16 * dayFactor + 0.07 * lampLevel;
 
     // 하늘색: 낮, 해 질 녘, 밤
-    background.copy(NIGHT).lerp(DAY, dayFactor).lerp(DUSK, 0.55 * clamp(1 - Math.abs(el - 1) / 9, 0, 1) * smoothstep(el, -8, -2));
+    background.copy(NIGHT).lerp(DAY, dayFactor).lerp(DUSK, 0.55 * clamp(1 - Math.abs(el - 1) / 9, 0, 1) * smoothstep(el, -8, -2) * (1 - 0.7 * overcast));
+    if (overcast > 0) {
+      const lum = background.r * 0.3 + background.g * 0.59 + background.b * 0.11;
+      background.lerp(grey.setRGB(lum, lum, lum * 1.03), 0.75 * overcast).multiplyScalar(1 - 0.22 * overcast);
+    }
 
     // 다른 모듈이 읽는 해의 상태
     const s = ctx.sun;

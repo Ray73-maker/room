@@ -15,7 +15,8 @@
 
 import { Color, PerspectiveCamera, Scene, Vector3 } from 'three';
 import * as layout from '../layout.js';
-import { sunPosition } from '../sun.js';
+import { SITE, sunPosition } from '../sun.js';
+import { createWeather } from './weather.js';
 import { createState, initialState } from './state.js';
 import { createTime } from './time.js';
 import { createRenderer } from '../render/renderer.js';
@@ -78,6 +79,8 @@ export function createContext({ canvas, params }) {
       isUp: startSun.elevation > 0,
     },
     materials: createMaterials(),
+    // 실제 날씨(구름 양, 바람). 매 프레임 main.js가 update를 불러요.
+    weather: createWeather({ params, time, site: SITE }),
     hud: null,
     collision: null,
     interact: null,

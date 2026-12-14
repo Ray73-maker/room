@@ -8,6 +8,7 @@
 //   lights=on|off      조명 전부 켬/끔                  door=open|closed     사이 문
 //   blinds=open|half|closed  블라인드를 다 올림/반쯤/다 내림
 //   ao=0|1             구석 그늘 끔/켬 (없으면 기기에 맞춰 정해요)
+//   clouds=0~100       구름 양(%)을 정해요. 없으면 실제 날씨를 받아 와요(src/app/weather.js)
 
 import { kstDate, kstParts } from '../sun.js';
 
@@ -131,6 +132,9 @@ export function parseParams(search = '', now = new Date()) {
     if (v != null && !allowed.includes(v)) warnings.push(`${key}=${v} 값을 읽지 못했어요(${allowed.join(', ')} 가운데 하나).`);
   }
   if (q.get('speed') != null && positiveNumber(q.get('speed')) == null) warnings.push(`speed=${q.get('speed')} 값을 읽지 못했어요(0 이상의 숫자).`);
+  const cloudsRaw = q.get('clouds');
+  const clouds = cloudsRaw != null && cloudsRaw.trim() !== '' && Number.isFinite(Number(cloudsRaw)) && Number(cloudsRaw) >= 0 && Number(cloudsRaw) <= 100 ? Number(cloudsRaw) : null;
+  if (cloudsRaw != null && clouds == null) warnings.push(`clouds=${cloudsRaw} 값을 읽지 못했어요(0~100). 실제 날씨를 써요.`);
 
   return {
     /** 정해 준 순간. 없으면 null(실제 지금 시각을 따라가요) */
@@ -151,6 +155,8 @@ export function parseParams(search = '', now = new Date()) {
     post: q.get('post') !== '0',
     // ao=0이면 구석 그늘만 끄고, ao=1이면 켜요. 없으면(null) 기기에 맞춰 정해요(src/render/post.js).
     ao: q.get('ao') === '0' ? false : q.get('ao') === '1' ? true : null,
+    // clouds=0~100이면 구름 양(%)을 정해요. 없으면(null) 실제 날씨를 받아 와요.
+    clouds,
     warnings,
   };
 }

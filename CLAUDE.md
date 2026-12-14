@@ -81,7 +81,7 @@
 - 화면 찍기: `npm run capture -- --out <폴더> --spots entry,bed --times noon,night --size 683x512`. 자리와 시각을 안 주면 전부 찍어요. 찍은 것은 저장소 밖에 둬요.
 - 올리기: `npm run deploy -- "올리는 이유"` (빌드해서 `gh-pages`에 올려요)
 - 보면서 고치기: `npm run dev`
-- 주소 값: `?t=16:45`, `?t=2026-12-02T16:45`, `?cam=desk`, `?lights=on|off`, `?door=open|closed`, `?blinds=open|half|closed`(블라인드를 다 올림·반쯤·다 내림), `?debug=1`(진단 화면), `?hud=0`, `?q=low|mid|high`, `?gi=0`(반사광 끔), `?post=0`(후처리 끔), `?ao=0|1`(구석 그늘만 끔·켬. 없으면 아이패드 같은 애플 그래픽 칩에서는 꺼요). `#t-1645--lights-on`처럼 # 뒤에 써도 돼요.
+- 주소 값: `?t=16:45`, `?t=2026-12-02T16:45`, `?cam=desk`, `?lights=on|off`, `?door=open|closed`, `?blinds=open|half|closed`(블라인드를 다 올림·반쯤·다 내림), `?debug=1`(진단 화면), `?hud=0`, `?q=low|mid|high`, `?gi=0`(반사광 끔), `?post=0`(후처리 끔), `?ao=0|1`(구석 그늘만 끔·켬. 없으면 아이패드 같은 애플 그래픽 칩에서는 꺼요), `?clouds=0~100`(구름 양. 없으면 실제 날씨를 받아 와요). `#t-1645--lights-on`처럼 # 뒤에 써도 돼요.
 
 ## 구조
 
