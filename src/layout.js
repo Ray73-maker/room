@@ -264,19 +264,14 @@ export const CHARACTER = {
   headLayer: 4,
   // 한 걸음 두 번(왼발·오른발)에 가는 거리(m): 걷기, 달리기
   stride: { walk: 1.3, run: 2.0 },
-  // 내 몸(2026-12-14 사용자 요청: 슬렌더맨처럼). 키는 173 cm 그대로, 얼굴 없는 하얀 머리, 머리카락과 귀 없음,
-  // 검은 양복에 흰 셔츠와 검은 넥타이, 가늘고 긴 팔과 손가락. 보통 사람 모습은 body.js의 DEFAULT_LOOK이에요.
+  // 내 몸(2026-12-14 사용자 요청: 참고 자료의 회색 마네킹처럼, 옷 없음, 얼굴 없음). 키 173 cm.
+  // 덩어리를 녹여 붙인 매끈한 몸이에요(src/character/mannequin.js). 보통 사람 모습은 body.js의 DEFAULT_LOOK이에요.
   self: {
+    model: 'mannequin',
     height: 1.73,
-    build: { shoulders: 0.95, chest: 0.86, waist: 0.84, hips: 0.86, limbs: 0.78 },
-    skin: '#ecebe8',
-    top: { color: '#17181b', sleeves: 'long', style: 'suit', shirt: '#f1f0ec', tie: '#0d0d0f' },
-    bottom: { color: '#17181b' },
-    shoes: '#141414',
-    soles: '#1d1d1d',
-    hair: { style: 'none' },
-    ears: false,
-    proportions: { arms: 1.15, fingers: 1.4 },
+    build: { shoulders: 1, chest: 1, waist: 1, hips: 1, limbs: 1 },
+    skin: '#c3c4c6',
+    ears: true,
   },
 };
 

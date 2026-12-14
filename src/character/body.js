@@ -9,9 +9,12 @@ import {
   Bone, BufferGeometry, Color, Float32BufferAttribute, Group, Mesh, MeshStandardMaterial, Skeleton, SkinnedMesh,
   Uint16BufferAttribute, Vector3,
 } from 'three';
+import { buildMannequin, mannequinGeometry } from './mannequin.js';
 
 /** 기본 모습(키 173 cm). 마을 주민은 이 값을 바꿔서 만들어요. */
 export const DEFAULT_LOOK = {
+  // model: 'tube'(고리를 이은 몸, 옷을 입힐 수 있어요) | 'mannequin'(덩어리를 녹여 붙인 매끈한 마네킹, 옷 없음: mannequin.js)
+  model: 'tube',
   height: 1.73,
   // 체형 배율: 어깨·가슴·허리·엉덩이 너비와 팔다리 굵기
   build: { shoulders: 1, chest: 1, waist: 1, hips: 1, limbs: 1 },
@@ -236,6 +239,41 @@ export function createBody(lookIn = {}) {
   const W = (...pairs) => pairs.map(([n, w]) => [index[n], w]);
   const V = (x, y, z) => new Vector3(x * k, y * k, z * k);
   const ring = (p, rx, rz, w, color, cz = 0) => ({ p, rx: rx * k, rz: rz * k, cz: cz * k, w, color });
+
+  if (look.model === 'mannequin') {
+    const parentOf = (name) => table.find((x) => x.name === name)?.parent || null;
+    // 팔을 9°쯤 벌린 자세에서 겉면을 만들고 뼈에 묶어요(벌리지 않으면 아래팔과 엉덩이 겉면이 이어 붙어요).
+    // 묶은 뒤에는 뼈를 원래대로 돌려놓아요. 자세는 뼈의 원래 방향을 기준으로 정하므로 그대로 맞아요.
+    const ABD = 0.16;
+    bones.upperArmR.rotation.z += ABD;
+    bones.upperArmL.rotation.z -= ABD;
+    list[0].updateMatrixWorld(true);
+    const atBind = (name) => bones[name].getWorldPosition(new Vector3());
+    const m = buildMannequin({ look, k, at: atBind, index, parent: parentOf });
+    const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0 });
+    material.name = '마네킹';
+    const skinned = new SkinnedMesh(mannequinGeometry(m.body, skin, true), material);
+    skinned.name = '몸';
+    skinned.frustumCulled = false;
+    skinned.add(list[0]);
+    skinned.updateMatrixWorld(true);
+    skinned.bind(new Skeleton(list));
+    bones.upperArmR.rotation.z -= ABD;
+    bones.upperArmL.rotation.z += ABD;
+    skinned.updateMatrixWorld(true);
+    const headP = at('head');
+    const hg = mannequinGeometry(m.head, skin, false);
+    hg.translate(-headP.x, -headP.y, -headP.z);
+    const headMat = material.clone();
+    headMat.name = '마네킹 머리';
+    const headMesh = new Mesh(hg, headMat);
+    headMesh.name = '머리';
+    bones.head.add(headMesh);
+    const root = new Group();
+    root.name = '사람';
+    root.add(skinned);
+    return { root, bones, meshes: [skinned, headMesh], look, eye: V(0, 1.612, -0.07).sub(headP), ankle: at('footR').y };
+  }
 
   const body = sink();
   const FRONT = new Vector3(0, 0, -1);
