@@ -30,8 +30,9 @@ export function create(ctx) {
   const scale = tier === 'high' ? 1 : tier === 'mid' ? 0.75 : 0.5;
   const w = m.a1 - m.a0 - 2 * m.frame, h = m.top - m.bottom - 2 * m.frame;
   const glass = new Reflector(new PlaneGeometry(w, h), {
-    textureWidth: Math.round(448 * scale),
-    textureHeight: Math.round((448 * scale * h) / w),
+    // 가까이 서면 거울이 화면을 크게 채우므로 비친 모습을 넉넉한 해상도로 그려요(448일 때 가장자리가 계단처럼 깨졌어요).
+    textureWidth: Math.round(720 * scale),
+    textureHeight: Math.round((720 * scale * h) / w),
     color: new Color().setRGB(0.45, 0.465, 0.46), // 실제 거울처럼 비친 모습이 조금 어둡고 아주 옅게 청록빛이에요
     clipBias: 0.002,
     multisample: 0, // 아이패드에서 안전하게

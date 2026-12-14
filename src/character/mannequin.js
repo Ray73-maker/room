@@ -235,7 +235,8 @@ export function buildMannequin({ look, k, at, index, parent }) {
 
   const h = 0.0095 * k;
   // 격자 범위: 덩어리들을 감싸는 상자(팔을 벌린 만큼 넓어져요)
-  const glo = [Infinity, -0.02 * k, Infinity], ghi = [-Infinity, 1.6 * k, -Infinity];
+  // 위끝은 목 꼭대기(1.61 m)보다 높게: 낮으면 목 위가 잘려 구멍이 나고, 머리를 숨긴 1인칭 화면에서 그 구멍이 보였어요.
+  const glo = [Infinity, -0.02 * k, Infinity], ghi = [-Infinity, 1.66 * k, -Infinity];
   for (const p of all) for (const a of [0, 2]) { glo[a] = Math.min(glo[a], p.box[a]); ghi[a] = Math.max(ghi[a], p.box[a + 3]); }
   const bodyMesh = surfaceNets(field, glo, ghi, h);
   const out = { pos: bodyMesh.pos, nrm: Array.from(normalsOf(field, bodyMesh.pos, h * 0.5)), idx: bodyMesh.tris, si: [], sw: [] };

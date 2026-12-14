@@ -96,8 +96,11 @@ export function applyPose(bones, weights, look = {}) {
   // 고개: 목과 머리가 나눠 돌려요.
   const pitch = Math.max(-1.1, Math.min(1.0, look.pitch || 0));
   const yaw = Math.max(-1.3, Math.min(1.3, look.yaw || 0));
-  bones.neck.rotation.x += pitch * 0.35;
-  bones.head.rotation.x += pitch * 0.65;
+  // 아래를 볼 때 고개는 반쯤만 숙이고 나머지는 눈을 내려요(사람도 그래요). 고개를 끝까지 숙이면 눈이 카메라보다
+  // 한참 아래로 내려가, 카메라가 어깨 바로 위에 떠서 내 몸이 크게 덩어리로 보였어요.
+  const bend = pitch < 0 ? 0.55 : 1;
+  bones.neck.rotation.x += pitch * 0.35 * bend;
+  bones.head.rotation.x += pitch * 0.65 * bend;
   bones.neck.rotation.y += yaw * 0.4;
   bones.head.rotation.y += yaw * 0.6;
 

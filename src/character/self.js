@@ -70,6 +70,11 @@ export function create(ctx) {
     root.position.x += delta.x;
     root.position.z += delta.z;
     root.position.y += delta.y * a;
+    // 서거나 수그려 아래를 내려다볼 때는 몸을 조금 뒤로 물려요. 카메라가 가슴 바로 위에 있으면
+    // 내 몸이 화면 아래를 크게 덮는 덩어리로 보였어요(2026-12-14 사용자 영상). 거울 속 모습은 거의 그대로예요.
+    const back = 0.09 * (1 - a) * Math.min(1, Math.max(0, (-(s.pitch || 0) - 0.5) / 0.9));
+    root.position.x += Math.sin(s.yaw) * back;
+    root.position.z += Math.cos(s.yaw) * back;
     first = false;
   }
   update(0);
