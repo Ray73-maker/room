@@ -1,6 +1,6 @@
 // 건물에 붙어 있는 것들: 천장 등, 벽 스위치, 콘센트.
 import { Group } from 'three';
-import { box } from './util.js';
+import { box, cylinder } from './util.js';
 
 // 켠 천장 등 판의 밝기. 1.6이면 아이패드에서 하얀 덩어리로 크게 번져서 낮췄어요(2026-12-13).
 // 화면에서 1을 넘으면 빛 번짐이 생기는데, 등을 켠 방의 노출(0.4~0.8)에서 1을 넘지 않는 값이에요.
@@ -44,8 +44,9 @@ export function create(ctx) {
     node.position.set(sw.x, sw.y, sw.z);
     node.rotation.y = Math.atan2(sw.face[0], sw.face[2]); // 판의 앞면(+z)이 방 안을 보게 돌려요
     group.add(node);
-    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true });
-    const rocker = box(node, -0.02, 0.02, -0.03, 0.03, 0.006, 0.014, ctx.materials.get('plasticWhite'), { cast: false, moving: true });
+    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true, r: 0.003 });
+    // 한국 집에 흔한 넓적한 누름판이에요. 아래의 주황 표시등 자리는 비워 둬요.
+    const rocker = box(node, -0.028, 0.028, -0.037, 0.037, 0.006, 0.014, ctx.materials.get('plasticWhite'), { cast: false, moving: true, r: 0.002 });
     // 위치 표시등: 실제 스위치처럼, 등이 꺼져 있을 때만 작은 불빛이 켜져요(불 꺼진 밤에 스위치를 찾는 표시).
     const led = ctx.materials.clone('switchLed');
     box(node, -0.004, 0.004, -0.05, -0.04, 0.008, 0.0095, led, { cast: false, moving: true });
@@ -68,8 +69,17 @@ export function create(ctx) {
     node.position.set(o.x, o.y, o.z);
     node.rotation.y = Math.atan2(o.face[0], o.face[2]);
     group.add(node);
-    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true });
-    for (const y of [-0.026, 0.026]) box(node, -0.018, 0.018, y - 0.018, y + 0.018, 0.006, 0.01, ctx.materials.get('plasticWhite'), { cast: false, moving: true, r: 0.017 });
+    box(node, -0.035, 0.035, -0.06, 0.06, 0, 0.008, ctx.materials.get('switchPlate'), { cast: false, moving: true, r: 0.003 });
+    // 한국 콘센트: 오목한 둥근 자리 둘레에 짙은 고리, 가운데에 둥근 핀 구멍 두 개
+    const socket = (r, h, z, mat, x = 0, y = 0) => {
+      const c = cylinder(node, r, r, h, mat, x, y, z, { cast: false, moving: true, segments: 24 });
+      c.rotation.x = Math.PI / 2;
+    };
+    for (const y of [-0.026, 0.026]) {
+      socket(0.019, 0.002, 0.0085, ctx.materials.get('gasket'), 0, y);
+      socket(0.0165, 0.002, 0.0089, ctx.materials.get('plasticWhite'), 0, y);
+      for (const x of [-0.0095, 0.0095]) socket(0.0025, 0.0012, 0.0097, ctx.materials.get('plasticDark'), x, y);
+    }
   }
 
   return { object3d: group };

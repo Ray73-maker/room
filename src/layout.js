@@ -178,6 +178,8 @@ export const ENTRANCE_DOOR_SPEC = {
   lockHeight: 1.12, // 도어락 몸체 가운데 높이
   peepholeHeight: 1.5,
   latchHeight: 1.35, // 걸쇠 높이
+  hingeHeights: [0.2, 1.0, 1.85], // 경첩 세 개의 가운데 높이
+  hingeRadius: 0.009,
 };
 
 /** 방문(kind: 'room')의 문틀과 문짝 치수 */
@@ -186,6 +188,10 @@ export const DOOR_SPEC = {
   leafThickness: 0.036,
   floorGap: 0.008,
   handleHeight: 1.0,
+  hingeHeights: [0.2, 1.0, 1.85],
+  hingeRadius: 0.007,
+  casing: 0.05, // 문틀 둘레 문선의 폭(벽 모서리가 가까우면 그만큼 좁혀요)
+  casingThickness: 0.012,
 };
 
 /**

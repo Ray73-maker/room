@@ -5,6 +5,8 @@ import { woodFloorTexture } from '../materials/wood.js';
 
 const BASEBOARD_H = 0.07;
 const BASEBOARD_T = 0.012;
+const CROWN_H = 0.05; // 천장 몰딩 높이
+const CROWN_T = 0.015; // 천장 몰딩 두께
 
 export function create(ctx) {
   const L = ctx.layout;
@@ -88,12 +90,23 @@ export function create(ctx) {
         // 얇은 윗면에서 구석 그늘 계산이 흔들려 벽 발치에 점선이 생겨요. 그늘 계산에서만 빼요.
         mesh.userData.noAO = true;
       };
+      // 방문은 문선 바깥에서 끊어서, 걸레받이와 문선의 앞면이 겹치지 않게 해요.
+      const casing = (d) => (d.kind === 'entrance' ? 0 : L.DOOR_SPEC.casing ?? 0);
       for (const d of doors) {
         if (d.a1 <= face.a0 || d.a0 >= face.a1) continue;
-        strip(s, d.a0);
-        s = d.a1;
+        strip(s, d.a0 - casing(d));
+        s = d.a1 + casing(d);
       }
       strip(s, face.a1);
+
+      // 천장 몰딩: 천장 바로 아래에 얇은 띠를 둘러요. 얇은 면에서 구석 그늘 계산이 흔들리지 않게 그 계산에서 빼요.
+      const mt = CROWN_T, mm = ctx.materials.get('moulding'), y0 = H - CROWN_H, mo = { cast: false, name: '천장 몰딩' };
+      let crown;
+      if (face.side === 'z1') crown = box(group, face.a0, face.a1, y0, H, wall.z1, wall.z1 + mt, mm, mo);
+      else if (face.side === 'z0') crown = box(group, face.a0, face.a1, y0, H, wall.z0 - mt, wall.z0, mm, mo);
+      else if (face.side === 'x1') crown = box(group, wall.x1, wall.x1 + mt, y0, H, face.a0, face.a1, mm, mo);
+      else crown = box(group, wall.x0 - mt, wall.x0, y0, H, face.a0, face.a1, mm, mo);
+      crown.userData.noAO = true;
     }
   }
 
