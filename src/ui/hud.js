@@ -40,6 +40,7 @@ function silentHud() {
     setCrosshair() {},
     setStick() {},
     noteInput() {},
+    setActions() {},
   };
 }
 
@@ -81,6 +82,9 @@ export function createHud(ctx) {
 
   // --- 아래 가운데: 알림, 처음 안내 ---
   const bottom = el(doc, 'room-hud-bottom', root);
+  // 손에 든 물건의 버튼(책 펴기, 필기, 쪽 넘기기 등). setActions로 바꿔요.
+  const actions = el(doc, 'room-hud-actions', bottom);
+  let actionsKey = '';
   const toastEl = el(doc, 'room-hud-toast room-hud-pill', bottom);
   toastEl.setAttribute('role', 'status');
   toastEl.setAttribute('aria-live', 'polite');
@@ -118,6 +122,42 @@ export function createHud(ctx) {
         toastEl.classList.remove('is-on');
         toastClearTimer = setTimeout(() => (toastEl.textContent = ''), TOAST_FADE_MS + 50);
       }, Math.max(300, ms));
+    },
+
+    /**
+     * 아래 가운데에 버튼 줄을 띄워요. null이면 숨겨요.
+     * list: [{ text, label, onPress, active, disabled, dot }]  dot은 글 앞의 작은 색 점(펜 색)이에요.
+     */
+    setActions(list) {
+      const items = Array.isArray(list) ? list : [];
+      const key = JSON.stringify(items.map((a) => [a.text, a.label, a.dot, !!a.active, !!a.disabled]));
+      if (key === actionsKey) {
+        items.forEach((a, i) => { if (actions.children[i]) actions.children[i]._press = a.onPress; });
+        return;
+      }
+      actionsKey = key;
+      actions.replaceChildren();
+      for (const a of items) {
+        const b = doc.createElement('button');
+        b.type = 'button';
+        b.className = 'room-hud-action room-hud-pill' + (a.active ? ' is-active' : '');
+        b.disabled = !!a.disabled;
+        if (a.dot) {
+          const d = doc.createElement('span');
+          d.className = 'room-hud-action-dot';
+          d.style.background = a.dot;
+          b.appendChild(d);
+        }
+        b.appendChild(doc.createTextNode(a.text));
+        b.setAttribute('aria-label', a.label ?? a.text);
+        b._press = a.onPress;
+        b.addEventListener('pointerdown', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!b.disabled) b._press?.();
+        });
+        actions.appendChild(b);
+      }
     },
 
     /** 조준점 아래 물건의 이름표. null이면 숨겨요. */

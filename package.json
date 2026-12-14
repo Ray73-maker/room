@@ -10,6 +10,7 @@
     "build:single": "node tools/build.mjs --single",
     "capture": "node tools/capture.mjs",
     "test": "node --test",
+    "smoke": "node tools/smoke.mjs",
     "deploy": "node tools/deploy.mjs"
   },
   "dependencies": {

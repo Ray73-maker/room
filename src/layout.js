@@ -303,11 +303,26 @@ export const OUTLETS = [
  * 크기(미터): w는 책등에서 앞마구리까지의 폭, h는 높이, d는 두께예요. 표지는 src/furniture/books.js가 코드로 그려요.
  */
 export const BOOKS = {
-  'hightop-physics': { series: 'hightop', subject: '물리학', w: 0.215, h: 0.278, d: 0.021 },
-  'hightop-chemistry': { series: 'hightop', subject: '화학', w: 0.215, h: 0.278, d: 0.021 },
-  'hightop-biology': { series: 'hightop', subject: '생명과학', w: 0.215, h: 0.278, d: 0.021 },
-  'xistory-algebra': { series: 'xistory', subject: '대수', grade: '고2', w: 0.21, h: 0.285, d: 0.03 },
-  'xistory-calculus1': { series: 'xistory', subject: '미적분Ⅰ', grade: '고2', w: 0.21, h: 0.285, d: 0.03 },
+  'hightop-physics': { series: 'hightop', subject: '물리학', w: 0.215, h: 0.278, d: 0.021, pages: 240 },
+  'hightop-chemistry': { series: 'hightop', subject: '화학', w: 0.215, h: 0.278, d: 0.021, pages: 240 },
+  'hightop-biology': { series: 'hightop', subject: '생명과학', w: 0.215, h: 0.278, d: 0.021, pages: 240 },
+  'xistory-algebra': { series: 'xistory', subject: '대수', grade: '고2', w: 0.21, h: 0.285, d: 0.03, pages: 320 },
+  'xistory-calculus1': { series: 'xistory', subject: '미적분Ⅰ', grade: '고2', w: 0.21, h: 0.285, d: 0.03, pages: 320 },
+};
+
+/**
+ * 손에 든 책(src/furniture/bookHold.js). 사용자가 정함(2026-12-14): 책을 꺼내 펴서 넘기고, 쪽에 필기해요.
+ * 자리는 카메라 기준(미터)이에요: x 오른쪽, y 위, z 앞이 음수. tilt는 책 위쪽이 멀어지게 눕힌 각도(라디안).
+ */
+export const BOOK_HOLD = {
+  closed: { x: 0.08, y: -0.2, z: -0.46, tilt: -0.5 }, // 닫고 들고 있을 때: 아래쪽에 낮게(가운데로 책장을 볼 수 있게)
+  open: { x: 0, y: -0.11, z: -0.56, tilt: -0.42 }, // 펴서 읽을 때
+  write: { x: 0, y: -0.07, z: -0.48, tilt: -0.26 }, // 필기할 때: 조금 더 가깝고 똑바로
+  // 손에 든 책은 이 배율로 줄여서 그만큼 눈 가까이에 그려요. 화면에서는 똑같은 크기로 보이지만,
+  // 벽과 가구는 늘 눈에서 22 cm(PLAYER.radius) 넘게 떨어져 있어서 책이 그 속으로 파고들지 않아요.
+  scale: 0.3,
+  board: 0.0025, // 표지 두께
+  takeSec: 0.6, openSec: 0.45, turnSec: 0.45, poseSec: 0.3,
 };
 
 /** 걷는 사람 */

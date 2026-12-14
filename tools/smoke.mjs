@@ -106,6 +106,38 @@ try {
   await sleep(300);
   check('침대 방 스위치로 천장 등을 켜고 끔', (await state(page, 'light.bed-ceiling.on')) === !bedBefore);
 
+  // 책: 책등을 눌러 꺼내고, 펴서 넘기고, 필기하고(이 기기에 저장), 책이 있던 자리를 눌러 다시 꽂아요.
+  {
+    const book = () => page.evaluate(() => window.__room.books.state());
+    const mode = (m) => until(page, (want) => window.__room.books.state().mode === want, m, 30000);
+    await setPose(page, { x: -0.95, z: 1.3, yaw: -0.502, pitch: -0.47 });
+    await sleep(300);
+    await page.keyboard.press('KeyE');
+    check('책등을 눌러 책을 꺼냄', (await mode('closed')) && (await book()).held === 'hightop-physics');
+    await page.evaluate(() => window.__room.books.open());
+    check('책을 폄', await mode('open'));
+    await page.evaluate(() => window.__room.books.turn(1));
+    check('쪽을 넘김', (await until(page, () => window.__room.books.state().spread === 1 && window.__room.books.state().mode === 'open', null, 30000)));
+    await page.evaluate(() => window.__room.books.write(true));
+    await until(page, () => window.__room.books.state().writing && window.__room.books.state().mode === 'open', null, 30000);
+    const line = await page.evaluate(() => [0, 1, 2, 3, 4, 5].map((i) => window.__room.books.screenOf('right', 0.2 + i * 0.1, 0.3)));
+    await page.mouse.move(line[0].x, line[0].y);
+    await page.mouse.down();
+    for (const p of line) await page.mouse.move(p.x, p.y, { steps: 3 });
+    await page.mouse.up();
+    check('쪽 위를 끌어 필기함', (await book()).strokes === 1, JSON.stringify(await book()));
+    check('필기를 이 기기에 저장함', await until(page, () => window.__room.books.state().saved >= 1, null, 5000));
+    check('필기하는 동안 둘러보지 않음', Math.abs((await pose(page)).yaw - -0.502) < 0.01);
+    await page.evaluate(() => window.__room.books.undo());
+    check('되돌리기로 필기를 지움', (await book()).strokes === 0);
+    await page.evaluate(() => window.__room.books.write(false));
+    await until(page, () => !window.__room.books.state().writing && window.__room.books.state().mode === 'open', null, 30000);
+    await page.evaluate(() => window.__room.books.close());
+    await mode('closed');
+    await page.keyboard.press('KeyE');
+    check('책이 있던 자리를 눌러 다시 꽂음', (await mode('idle')) && (await book()).held === null);
+  }
+
   // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
   await setPose(page, { x: -1.15, z: 1.8, yaw: -Math.PI / 2, pitch: -0.25 });
   await frames(page, 3);

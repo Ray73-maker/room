@@ -62,6 +62,7 @@ export function createPlayer(ctx) {
   let mouseDrag = null; // 마우스가 잡히지 않을 때 끌어서 둘러보기
   let stick = null; // { id, ox, oy, dx, dy }
   const looks = new Map(); // 터치로 둘러보는 손가락들
+  const pens = new Set(); // 필기가 가져간 누르기(손에 든 책의 쪽 위, ctx.pen)
   let hoverTimer = 0;
   let crouchBtn = null;
   let runBtn = null;
@@ -330,6 +331,13 @@ export function createPlayer(ctx) {
   canvas.addEventListener('pointerdown', (e) => {
     if (!active()) return;
     ctx.hud.noteInput();
+    // 필기 중에 쪽 위를 누르면 필기가 가져가요(src/furniture/bookHold.js).
+    if (!(e.pointerType === 'mouse' && locked) && ctx.pen?.down(e)) {
+      e.preventDefault();
+      grab(e.pointerId);
+      pens.add(e.pointerId);
+      return;
+    }
     if (e.pointerType === 'mouse') {
       if (e.button !== 0) return;
       if (locked) { ctx.interact.useCenter(); return; }
@@ -350,6 +358,10 @@ export function createPlayer(ctx) {
 
   canvas.addEventListener('pointermove', (e) => {
     if (!active()) return;
+    if (pens.has(e.pointerId)) {
+      ctx.pen.move(e);
+      return;
+    }
     if (mouseDrag && e.pointerId === mouseDrag.id) {
       look(e.clientX - mouseDrag.x, e.clientY - mouseDrag.y, LOOK_MOUSE * 1.6);
       mouseDrag.x = e.clientX;
@@ -369,6 +381,11 @@ export function createPlayer(ctx) {
   });
 
   const end = (e) => {
+    if (pens.has(e.pointerId)) {
+      pens.delete(e.pointerId);
+      ctx.pen?.up(e);
+      return;
+    }
     if (mouseDrag && e.pointerId === mouseDrag.id) {
       const still = Math.hypot(e.clientX - mouseDrag.sx, e.clientY - mouseDrag.sy) < TAP_MOVE;
       const quick = performance.now() - mouseDrag.t < 450;

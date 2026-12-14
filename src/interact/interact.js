@@ -27,6 +27,7 @@ export function createInteract(ctx) {
   /** 등록된 물체 → { id, label, onUse, reach } */
   const entries = new Map();
   const raycaster = new Raycaster();
+  raycaster.layers.enable(1); // 손에 든 물건(src/furniture/bookHold.js의 HELD_LAYER)도 눌러요
   const ndc = new Vector2();
   const hits = [];
 

@@ -97,6 +97,49 @@ const CSS = `
   opacity: 1;
 }
 
+/* 손에 든 물건의 버튼 줄(책 펴기, 필기 등) */
+.room-hud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.room-hud-actions:empty {
+  display: none;
+}
+.room-hud-action {
+  pointer-events: auto;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  color: rgba(255, 255, 255, 0.95);
+  font: inherit;
+  font-size: 15px;
+  min-height: 40px;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.room-hud-action.is-active {
+  background: rgba(255, 255, 255, 0.9);
+  color: #1b1d22;
+}
+.room-hud-action:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.room-hud-action-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.85);
+}
+
 /* 아래 가운데: 알림과 처음 안내 */
 .room-hud-bottom {
   position: absolute;
