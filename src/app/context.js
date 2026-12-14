@@ -68,7 +68,7 @@ export function createContext({ canvas, params }) {
     camera,
     state,
     time,
-    // 해의 지금 상태. 매 프레임 맨 먼저 src/lighting/sun.js의 updateSunState가 채워요.
+    // 해의 지금 상태. 매 프레임 src/lighting/basic.js의 update가 채워요.
     sun: {
       azimuth: startSun.azimuth,
       elevation: startSun.elevation,

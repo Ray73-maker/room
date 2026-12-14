@@ -98,6 +98,14 @@ try {
   await sleep(300);
   check('스탠드를 켜고 끔', (await state(page, 'light.desk-lamp.on')) === !lampBefore);
 
+  // 침대 방 스위치: 옷장에 걸리지 않는 자리에서 동쪽 벽의 스위치를 봐요.
+  await setPose(page, { x: -0.64, z: 2.85, yaw: -1.289, pitch: -0.66 });
+  await sleep(300);
+  const bedBefore = await state(page, 'light.bed-ceiling.on');
+  await page.keyboard.press('KeyE');
+  await sleep(300);
+  check('침대 방 스위치로 천장 등을 켜고 끔', (await state(page, 'light.bed-ceiling.on')) === !bedBefore);
+
   // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
   await setPose(page, { x: -1.15, z: 1.8, yaw: -Math.PI / 2, pitch: -0.25 });
   await frames(page, 3);

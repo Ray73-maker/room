@@ -1,6 +1,7 @@
-// 1단계의 기본 조명이에요. 해 위치에 맞는 햇빛과 그림자, 하늘빛, 방의 등, 하늘색 배경.
-// 밝기 값은 눈으로 맞춘 어림값이에요. 2단계에서 실제 밝기 단위와 반사광 계산으로 바꿔요.
-import { ACESFilmicToneMapping, AmbientLight, Color, DirectionalLight, Group, HemisphereLight, MathUtils, PMREMGenerator, PointLight, SpotLight, Vector3 } from 'three';
+// 방의 빛을 정해요. 해 위치에 맞는 햇빛과 그림자, 하늘빛, 방의 등, 하늘색 배경.
+// 밝기 값은 눈으로 맞춘 어림값이에요. 되비치는 빛은 gi.js, 화면 밝기는 exposure.js가 맡아요.
+// 실제 밝기 단위 계산(daylight.js, estimate.js)으로 바꾸는 일은 5단계에서 다시 봐요.
+import { AmbientLight, Color, DirectionalLight, Group, HemisphereLight, MathUtils, PMREMGenerator, PointLight, SpotLight, Vector3 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { sunPosition, sunDirection } from '../sun.js';
 import { createGI } from './gi.js';
@@ -76,9 +77,6 @@ export function create(ctx) {
   const pmrem = new PMREMGenerator(ctx.renderer);
   ctx.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   pmrem.dispose();
-
-  // 1단계의 어림 밝기에는 대비가 또렷한 쪽이 잘 맞아요. 2단계에서 빛을 다시 만들 때 함께 다시 정해요.
-  ctx.renderer.toneMapping = ACESFilmicToneMapping;
 
   const background = new Color(0xbcd3ea);
   ctx.scene.background = background;

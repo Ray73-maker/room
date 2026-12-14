@@ -1,8 +1,8 @@
 // 그리는 장치(WebGLRenderer)를 만들고 화면 크기·화소 배율·그림자 지도 갱신을 맡아요.
 // main.js는 여기서 돌려주는 render(scene, camera) 하나만 불러요.
-// 나중에 후처리(번짐, 주변 차폐 등)를 넣을 때는 이 파일의 render 안쪽만 바꾸면 돼요.
+// 후처리(구석 그늘, 빛 번짐)는 src/render/post.js가 이 render를 자기 것으로 바꿔 끼워서 이어 붙여요.
 
-import { AgXToneMapping, PCFShadowMap, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
+import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Vector2, WebGLRenderer } from 'three';
 
 /**
  * 품질 단계.
@@ -48,11 +48,9 @@ export function createRenderer(canvas, params) {
   // 색: 장면 안은 선형 sRGB로 계산하고, 화면에는 sRGB로 내보내요(three의 기본 색 관리).
   renderer.outputColorSpace = SRGBColorSpace;
 
-  // 톤 매핑은 AgX를 써요.
-  // 이 방은 흰 벽 위에 아주 밝은 창과 햇빛 자국, 노을빛, 전구색 스탠드가 함께 놓여요.
-  // AgX는 밝은 곳을 색이 틀어지지 않게 부드럽게 하양으로 말아 올리고 넓은 밝기 차이를 잘 견뎌요.
-  // ACES는 대비와 채도를 올려서 노을·전구색이 주황으로 뭉치고 흰 방의 그늘이 탁해져요.
-  renderer.toneMapping = AgXToneMapping;
+  // 톤 매핑은 ACES를 써요. 지금의 밝기 값(src/lighting/basic.js, exposure.js)이 ACES에 맞춰져 있어요.
+  // AgX는 밝은 창과 노을빛을 더 부드럽게 말아 올리지만, 바꾸면 모든 밝기를 다시 맞춰야 해요. 5단계 다듬기에서 다시 봐요.
+  renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1;
 
   // 그림자: PCFShadowMap이 부드러운 필터예요(r187에서 PCFSoftShadowMap은 없어졌어요).
@@ -135,7 +133,7 @@ export function createRenderer(canvas, params) {
       return { width: cssW, height: cssH };
     },
 
-    /** 장면을 한 번 그려요. 후처리를 넣는다면 이 안에서 이어 붙여요. */
+    /** 장면을 한 번 그려요. 후처리가 켜져 있으면 post.js가 이 자리를 자기 render로 바꿔 끼워요. */
     render(scene, camera) {
       if (contextLost) return;
       if (dirty) {
