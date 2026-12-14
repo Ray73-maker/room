@@ -90,14 +90,27 @@ void main() {
   albedo *= mix(1.0, 0.5 + 0.85 * canopy, forestK);
   // 숲 바닥은 우듬지 그늘이라 조금 어두워요.
   albedo *= 1.0 - 0.18 * vInfo.y;
-  // 모래톱: 바람에 생긴 결과 얼룩
+  // 물가: 물낯에서 잰 높이(vInfo.x)에 잔무늬를 더해 물가 선을 들쭉날쭉하게 하고,
+  // 물결이 천천히 밀려왔다 빠지게 해요. 가까운 곳만 그래요(멀리서는 어차피 안 보여요).
+  float nearK = 1.0 - smoothstep(200.0, 1500.0, d);
+  float shoreN = vInfo.x + nearK * ((vnoise(p / 9.0) - 0.5) * 0.34 + (vnoise(p / 2.6 + 4.2) - 0.5) * 0.12
+      + (vnoise(p * 1.4 + 1.7) - 0.5) * 0.035 + 0.022 * sin(uTime * 0.8 + vnoise(p / 7.0) * 6.28));
+  // 모래톱: 바람에 생긴 결과 얼룩, 가까이서는 잔 알갱이 얼룩
   float sandK = (1.0 - vInfo.y) * (1.0 - vInfo.z) * (1.0 - smoothstep(300.0, 3000.0, d));
   albedo *= mix(1.0, 0.86 + 0.22 * vnoise(p * vec2(0.9, 0.35)) + 0.08 * vnoise(p * 0.05), sandK);
+  float nearSand = sandK * (1.0 - smoothstep(10.0, 90.0, d));
+  albedo *= mix(1.0, 0.88 + 0.2 * vnoise(p * 4.0 + 2.0) + 0.08 * vnoise(p * 0.45), nearSand);
+  // 물에서 조금 떨어진 모래에는 마른 풀포기와 물이 남긴 검은 줄(물때)이 있어요.
+  float tuft = smoothstep(0.6, 0.74, vnoise(p / 3.2) * 0.7 + vnoise(p * 1.1) * 0.3) * smoothstep(0.32, 0.6, shoreN) * sandK;
+  albedo = mix(albedo, albedo * vec3(0.74, 0.76, 0.56), tuft * 0.85);
+  float drift = (1.0 - smoothstep(0.0, 0.035, abs(shoreN - 0.2))) * smoothstep(0.45, 0.7, vnoise(p * 0.7 + 8.0)) * sandK;
+  albedo *= 1.0 - 0.22 * drift;
   vec3 c = albedo * lightAt(n);
   // 물가 선은 화면 점마다 따져서 또렷해요. 물가 바로 위 모래는 젖어서 어두워요.
-  float edge = max(fwidth(vInfo.x), 1e-4);
-  float wet = 1.0 - smoothstep(-edge, edge, vInfo.x);
-  c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.35, vInfo.x)) * (1.0 - wet);
+  float edge = max(fwidth(shoreN), 1e-4);
+  float wet = 1.0 - smoothstep(-edge, edge, shoreN);
+  float damp = 1.0 - smoothstep(0.0, 0.13, shoreN);
+  c *= 1.0 - 0.36 * damp * (1.0 - wet);
   if (wet > 0.0) {
     // 물결이 물살을 따라 하구 쪽으로 흘러가요. 멀수록 잔잔해 보여요.
     float fade = 1.0 - smoothstep(150.0, 2500.0, d);
@@ -127,7 +140,14 @@ void main() {
     vec3 glint = uSun * pow(max(dot(R, uSunDir), 0.0), 350.0) * 0.5;
     vec3 surfaceC = mix(deep, sky, fres) + glint;
     surfaceC = mix(surfaceC, uAmb * RECIPROCAL_PI * 0.55 + uSun * RECIPROCAL_PI * 0.08, foam * 0.45);
-    c = mix(c, surfaceC, wet);
+    // 얕은 물가는 물이 맑아서 젖은 모래 바닥이 비쳐요. 비스듬히 보면 물낯이 하늘을 비춰 바닥이 덜 보여요.
+    float shallow = smoothstep(0.0, 0.5, -shoreN);
+    vec3 under = c * vec3(0.5, 0.56, 0.55);
+    vec3 waterC = mix(under, surfaceC, max(mix(0.2, 1.0, shallow), fres));
+    // 물가 선을 따라 물결이 남기는 엷은 거품 줄
+    float lace = (1.0 - smoothstep(0.0, 0.05, -shoreN)) * smoothstep(0.35, 0.75, vnoise(p * 1.8 + vec2(uTime * 0.25, 0.0))) * nearK;
+    waterC = mix(waterC, uAmb * RECIPROCAL_PI * 0.75 + uSun * RECIPROCAL_PI * 0.1, lace * 0.55);
+    c = mix(c, waterC, wet);
   }
   gl_FragColor = vec4(aerial(c, d), 1.0);
   #include <tonemapping_fragment>
