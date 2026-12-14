@@ -3,6 +3,8 @@
 // - 먼 곳은 하늘의 지평선 색으로 푸르스름하게 흐려져요(공기 원근).
 // - 질감은 그림 파일 없이 셰이더 안의 잡음으로 만들어요(풀결, 숲의 우듬지, 물결).
 import { Color, DataTexture, DoubleSide, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { BRIGHT_STARS, moonPosition, localSiderealDeg } from '../moon.js';
+import { SITE, sunDirection } from '../sun.js';
 
 const NOISE = /* glsl */ `
 float hash12(vec2 p) {
@@ -20,6 +22,8 @@ float vnoise(vec2 p) {
 const COMMON = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSun;
+uniform vec3 uMoonDir;
+uniform vec3 uMoonLight; // 달빛(밝은 부분의 비율과 하늘 어둡기를 곱한 값, 달이 지면 0)
 uniform vec3 uAmb;
 uniform vec3 uHorizon;
 uniform vec3 uZenith;
@@ -158,6 +162,8 @@ void main() {
     vec3 sky = mix(uHorizon, uZenith, clamp(R.y * 1.7, 0.0, 1.0));
     vec3 deep = uWater * lightAt(vec3(0.0, 1.0, 0.0));
     vec3 glint = uSun * pow(max(dot(R, uSunDir), 0.0), 350.0) * 0.5;
+    // 밤에는 달이 물에 비쳐 길게 반짝여요.
+    glint += uMoonLight * pow(max(dot(R, uMoonDir), 0.0), 300.0) * 0.6;
     vec3 surfaceC = mix(deep, sky, fres) + glint;
     surfaceC = mix(surfaceC, uAmb * RECIPROCAL_PI * 0.55 + uSun * RECIPROCAL_PI * 0.08, foam * 0.45);
     // 얕은 물가는 물이 맑아서 젖은 모래 바닥이 비쳐요. 비스듬히 보면 물낯이 하늘을 비춰 바닥이 덜 보여요.
@@ -303,7 +309,70 @@ uniform vec3 uSunDir;
 uniform vec3 uSun;
 uniform vec4 uCloud; // 구름 덮인 비율: x 낮은 구름, y 중간 구름, z 높은 구름(새털구름), w 전체
 uniform vec2 uWind;  // 바람에 밀려간 거리(m)
+uniform vec3 uSunTrue;   // 해 방향(지평선 아래도 그대로)
+uniform vec3 uSunDisc;   // 해 원반의 밝기와 빛깔(해가 지면 0)
+uniform vec3 uMoonDir;
+uniform vec3 uMoonLight; // 달 원반의 밝기
+uniform float uStars;    // 별이 보이는 정도(0 낮 ~ 1 캄캄한 밤)
+uniform float uLst;      // 지방 항성시(라디안): 별이 도는 각
+uniform float uLat;      // 방의 북위(라디안)
+uniform float uTime;
+#define BRIGHT_N 34
+uniform vec4 uBright[BRIGHT_N];    // 밝은 별: 천구 위 방향(xyz), 밝기(w)
+uniform vec3 uBrightCol[BRIGHT_N]; // 밝은 별의 빛깔
 varying vec3 vDir;
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+// 하늘의 방향을 천구(별이 붙어 있는 구) 좌표로 바꿔요. 천구 북극은 북쪽 하늘 고도 = 북위 자리에 있어요.
+vec3 toCelestial(vec3 d) {
+  float sl = sin(uLat), cl = cos(uLat);
+  float x = dot(d, vec3(0.0, cl, sl));   // 남쪽 자오선 쪽 적도
+  float y = -d.x;                        // 서쪽(시간각이 느는 쪽)
+  float z = dot(d, vec3(0.0, sl, -cl));  // 천구 북극 쪽
+  // 적경 = 항성시 - 시간각
+  float cs = cos(uLst), sn = sin(uLst);
+  return vec3(cs * x + sn * y, sn * x - cs * y, z);
+}
+// 별: 천구를 칸으로 나눠 칸마다 별 하나를 둘지 정해요(맨눈에 보이는 별 수천 개쯤). 화면 점 하나 반 크기로 그려요.
+vec3 starField(vec3 c, float px) {
+  const float K = 80.0;
+  vec3 cell = floor(c * K);
+  vec3 h = hash33(cell);
+  vec3 h2 = hash33(cell + 17.31);
+  vec3 col = vec3(0.0);
+  // 별 자리가 이 칸이 덮는 하늘 조각 안에 있을 때만 그려요(조각 밖이면 별이 잘려 금처럼 보여요).
+  vec3 sp = normalize((cell + 0.3 + 0.4 * h) / K);
+  if (h2.x < 0.06 && all(equal(floor(sp * K), cell))) {
+    float ang = length(c - sp);
+    float mag = pow(h2.y, 6.0);                    // 조금 밝은 별은 드물어요(가장 밝은 별들은 실제 자리에 따로 그려요)
+    float b = 0.025 + 0.32 * mag;
+    b *= 0.8 + 0.2 * sin(uTime * (2.0 + 6.0 * h2.z) + h.x * 40.0); // 반짝임
+    float size = px * (0.55 + 0.6 * mag);
+    vec3 tint = mix(vec3(0.75, 0.85, 1.0), vec3(1.0, 0.85, 0.65), h2.z); // 푸른 별 ~ 주황 별
+    col = tint * b * smoothstep(size * 1.5, size * 0.1, ang);
+  }
+  // 실제 자리의 밝은 별(오리온자리, 북두칠성, 카시오페이아, 시리우스, 직녀·견우 등)
+  for (int i = 0; i < BRIGHT_N; i++) {
+    float a = length(c - uBright[i].xyz);
+    float bb = uBright[i].w;
+    float sz = px * (0.7 + 0.35 * min(bb, 3.0));
+    col += uBrightCol[i] * bb * (0.85 + 0.15 * sin(uTime * (3.0 + float(i) * 0.37) + float(i))) * smoothstep(sz * 1.6, sz * 0.2, a);
+  }
+  return col;
+}
+// 은하수: 은하 적도를 따라 흐릿한 띠, 궁수자리 쪽(은하 중심)이 더 밝아요.
+float milkyWay(vec3 c) {
+  const vec3 GNP = vec3(-0.8677, -0.1981, 0.4560); // 은하 북극(적경 192.9°, 적위 27.1°)
+  const vec3 GC = vec3(-0.0550, -0.8734, -0.4839); // 은하 중심(적경 266.4°, 적위 -28.9°)
+  float g = dot(c, GNP);
+  float band = exp(-g * g / 0.03);
+  float n = vnoise(c.xy * 9.0 + 3.0) * 0.5 + vnoise(c.yz * 17.0 - 5.0) * 0.3 + vnoise(c.zx * 31.0) * 0.2;
+  float rift = 1.0 - 0.6 * exp(-(g - 0.03) * (g - 0.03) / 0.0012) * smoothstep(0.2, 0.8, dot(c, GC) + 0.3);
+  return band * (0.35 + 0.65 * n) * rift * (0.5 + 0.7 * max(dot(c, GC), 0.0));
+}
 float fbm5(vec2 p) {
   float a = 0.5, s = 0.0;
   for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + vec2(13.7, 7.1); a *= 0.5; }
@@ -330,6 +399,37 @@ void main() {
   // 해 둘레가 조금 밝아요.
   float toward = max(dot(d, uSunDir), 0.0);
   c += uSun * 0.012 * pow(toward, 6.0);
+  // 별과 은하수(밤). 달 원반 뒤의 별은 가려요.
+  float moonCos = dot(d, uMoonDir);
+  if (uStars > 0.01 && d.y > -0.02) {
+    vec3 cel = toCelestial(d);
+    float px = max(length(fwidth(d)), 1e-5);
+    float hide = smoothstep(0.99988, 0.99992, moonCos); // 달 원반 안
+    c += (starField(cel, px) + vec3(0.55, 0.6, 0.75) * 0.025 * milkyWay(cel)) * uStars * (1.0 - hide) * smoothstep(-0.02, 0.08, d.y);
+  }
+  // 해 원반. 실제 시지름(0.53°)으로는 화면에서 점처럼 작아서, 해와 달은 2배쯤 크게 그려요. 해가 지평선 아래면 그리지 않아요.
+  float sunCos = dot(d, uSunTrue);
+  c += uSunDisc * smoothstep(0.999955, 0.999968, sunCos);
+  // 달 원반(실제 시지름 0.52°의 약 2.2배로 그려요): 해가 비추는 쪽만 밝아서 날짜에 맞게 차고 이지러져요.
+  // 어두운 쪽은 지구에서 되비친 빛으로 아주 희미해요.
+  const float MOON_R = 0.0105;
+  if (moonCos > 0.9999 && dot(uMoonLight, vec3(1.0)) > 0.0) {
+    vec3 t = d - uMoonDir * moonCos;
+    float rr = length(t) / MOON_R;
+    if (rr < 1.0) {
+      vec3 n = t / MOON_R - uMoonDir * sqrt(1.0 - rr * rr);
+      float lit = smoothstep(-0.04, 0.08, dot(n, uSunTrue));
+      vec3 ax = normalize(cross(uMoonDir, vec3(0.0, 1.0, 0.0)));
+      vec3 ay = cross(ax, uMoonDir);
+      vec2 q = vec2(dot(n, ax), dot(n, ay));
+      float maria = vnoise(q * 2.6 + 5.0) * 0.65 + vnoise(q * 6.0 + 1.3) * 0.35;
+      vec3 face = vec3(0.96, 0.93, 0.86) * (1.0 - 0.32 * smoothstep(0.45, 0.68, maria)) * (0.82 + 0.18 * sqrt(1.0 - rr * rr));
+      float edge = smoothstep(1.0, 0.9, rr);
+      c += face * uMoonLight * (lit + 0.015) * edge;
+    }
+  }
+  // 달무리처럼 달 둘레가 조금 밝아요.
+  c += uMoonLight * 0.006 * pow(max(moonCos, 0.0), 2500.0);
   // 구름: 높은 새털구름 → 중간 구름 → 낮은 뭉게구름 차례로 덮어요. 실제 날씨의 구름 양을 따라요.
   if (uCloud.w > 0.005 && d.y > 0.0) {
     float lum = dot(uHorizon, vec3(0.3, 0.59, 0.11));
@@ -360,6 +460,8 @@ export function createOutsideShading(hazeDist) {
     uZenith: { value: new Color() },
     uHazeDist: { value: hazeDist },
     uTime: { value: 0 },
+    uMoonDir: { value: new Vector3(0, -1, 0) },
+    uMoonLight: { value: new Color(0, 0, 0) },
   };
   const make = (vertexShader, fragmentShader, extra = {}, o = {}) =>
     new ShaderMaterial({ uniforms: { ...u, ...extra }, vertexShader, fragmentShader, ...o });
@@ -384,11 +486,49 @@ export function createOutsideShading(hazeDist) {
   const sky = make(SKY_VERT, SKY_FRAG, {
     uCloud: { value: new Vector4() },
     uWind: { value: new Vector2() },
+    uSunTrue: { value: new Vector3(0, 1, 0) },
+    uSunDisc: { value: new Color(0, 0, 0) },
+    uStars: { value: 0 },
+    uLst: { value: 0 },
+    uLat: { value: (SITE.lat * Math.PI) / 180 },
+    // 밝은 별: 천구 위 방향과 밝기(등급 하나에 약 1.8배), 빛깔(푸른 별 ~ 붉은 별)
+    uBright: { value: BRIGHT_STARS.map(([, ra, dec, mag]) => {
+      const r = (ra * Math.PI) / 180, d = (dec * Math.PI) / 180;
+      return new Vector4(Math.cos(d) * Math.cos(r), Math.cos(d) * Math.sin(r), Math.sin(d), 0.05 * 1.8 ** (5.5 - mag));
+    }) },
+    uBrightCol: { value: BRIGHT_STARS.map(([, , , , t]) => new Color().setRGB(0.75, 0.85, 1.0).lerp(new Color().setRGB(1.0, 0.72, 0.5), t)) },
   }, { depthWrite: false, side: 1 /* BackSide */ });
 
   const ZENITH = new Color(0.55, 0.68, 0.95);
+  // 달 자리는 몇 초에 한 번만 다시 계산해요(1초에 약 0.004°밖에 안 움직여요).
+  let moonAt = -1e9, moon = null;
+  const moonDir = new Vector3();
   function update(ctx, dt) {
     const s = ctx.sun;
+    const now = ctx.time?.now ? ctx.time.now() : new Date();
+    const su = sky.uniforms;
+    su.uSunTrue.value.copy(s.dir).normalize();
+    const el = (Math.asin(Math.max(-1, Math.min(1, su.uSunTrue.value.y))) * 180) / Math.PI;
+    // 해 원반: 지평선 언저리에서는 붉게, 지면 사라져요.
+    const sunUp = Math.min(1, Math.max(0, (el + 0.6) / 1.2));
+    su.uSunDisc.value.copy(s.color).multiplyScalar(40 * sunUp);
+    // 별: 해가 지평선 아래 4°부터 보이기 시작해 14°에서 가장 많이 보여요. 밝은 달이 떠 있으면 흐린 별이 덜 보여요.
+    const night = Math.min(1, Math.max(0, (-4 - el) / 10));
+    const t = now.getTime();
+    if (Math.abs(t - moonAt) > 5000) {
+      moonAt = t;
+      moon = moonPosition(now);
+      moonDir.set(...sunDirection(moon.azimuth, moon.elevation));
+    }
+    const moonUp = Math.min(1, Math.max(0, (moon.elevation + 0.5) / 1.5));
+    su.uStars.value = night * night * (1 - 0.45 * moon.illuminated * moonUp);
+    su.uLst.value = (localSiderealDeg(now) * Math.PI) / 180;
+    u.uMoonDir.value.copy(moonDir);
+    // 달 원반 밝기: 밤에는 희게 빛나고, 낮에는 파란 하늘에 희미하게 떠 있어요.
+    const bgc = ctx.scene.background;
+    const skyLum = bgc && bgc.isColor ? 0.2126 * bgc.r + 0.7152 * bgc.g + 0.0722 * bgc.b : 0.5;
+    const gain = moonUp * (night > 0 ? 1.1 * night + skyLum * 0.6 * (1 - night) : skyLum * 0.6);
+    u.uMoonLight.value.setRGB(1, 0.97, 0.9).multiplyScalar(gain);
     u.uSunDir.value.copy(s.dir);
     if (u.uSunDir.value.y < 0.02) u.uSunDir.value.y = 0.02;
     u.uSunDir.value.normalize();
