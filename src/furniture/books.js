@@ -99,11 +99,11 @@ export function create(ctx) {
   };
 
   const holder = createBookHolder(ctx, { art, books: L.BOOKS, slots });
-  top.add(holder.root);
+  top.add(holder.root, ...holder.extras);
   // 든 책을 꽂을 수 있는지(필기 중이 아니고 손에 들었거나 펴 든 채)
   const canPlace = () => {
     const st = holder.api.state();
-    return st.held && !st.writing && (st.mode === 'closed' || st.mode === 'open') ? st.held : null;
+    return st.held && !st.onDesk && !st.writing && (st.mode === 'closed' || st.mode === 'open') ? st.held : null;
   };
   /** 든 책을 row, col 칸의 z 근처 빈 곳에 꽂아요. 빈 곳이 없으면 아무 일도 하지 않아요. */
   function placeHeld(row, col, pointZ) {

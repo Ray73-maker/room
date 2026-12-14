@@ -354,6 +354,7 @@ export const BOOK_HOLD = {
   scale: 0.3,
   board: 0.0025, // 표지 두께
   takeSec: 0.6, openSec: 0.45, turnSec: 0.45, poseSec: 0.3,
+  placeSec: 0.55, // 책상에 놓거나 다시 들 때(2026-12-14)
 };
 
 /** 걷는 사람 */

@@ -234,6 +234,29 @@ try {
     await page.keyboard.press('KeyE');
     const moved = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('room-book-places-v1') || '{}')['hightop-physics']; } catch { return null; } });
     check('책장의 다른 빈 곳을 눌러 꽂음', (await mode('idle')) && moved && moved.z > 1.0, JSON.stringify(moved));
+    // 책상에 놓기: 든 책으로 책상 윗면을 누르면 그 자리에 놓이고, 거기서 펴고 넘기고, '책 들기'로 다시 들어요.
+    await page.evaluate(() => window.__room.books.take('xistory-calculus1'));
+    await mode('closed');
+    await setPose(page, { x: 2.6, z: 3.35, yaw: 0, pitch: -0.97 });
+    await sleep(300);
+    await page.keyboard.press('KeyE');
+    const desk = await page.evaluate(() => window.__room.layout.FURNITURE.desk);
+    await mode('closed');
+    const placed = await book();
+    check('든 책으로 책상을 눌러 내려놓음', placed.onDesk && placed.spot && placed.spot[0] > desk.x0 && placed.spot[0] < desk.x1 && placed.spot[1] > desk.z0 && placed.spot[1] < desk.z1, JSON.stringify(placed));
+    await page.evaluate(() => window.__room.books.open());
+    check('책상 위에서 책을 폄', (await mode('open')) && (await book()).onDesk);
+    await page.evaluate(() => window.__room.books.turn(1));
+    check('책상 위에서 쪽을 넘김', await until(page, () => window.__room.books.state().spread === 1 && window.__room.books.state().mode === 'open', null, 30000));
+    await setPose(page, { x: 0.8, z: 2.0, yaw: 0, pitch: 0 });
+    await frames(page, 3);
+    check('멀어지면 책상 위 책 버튼이 사라짐', (await book()).nearDesk === false);
+    await setPose(page, { x: 2.6, z: 3.35, yaw: 0, pitch: -0.97 });
+    await frames(page, 3);
+    await page.evaluate(() => window.__room.books.pickUp());
+    check('책상 위 책을 덮고 다시 손에 듦', (await mode('closed')) && !(await book()).onDesk);
+    await page.evaluate(() => window.__room.books.putBack());
+    check('다시 든 책을 꽂음', (await mode('idle')) && (await book()).held === null);
   }
 
   // 옷장: 문을 보고 누르면 열리고, 다시 누르면 닫혀요.
