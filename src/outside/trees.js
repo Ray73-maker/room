@@ -12,10 +12,12 @@ import { leafAmount, willowColor } from './season.js';
 const MAX_R = 4000; // 들판·물가 나무를 놓는 거리
 const FOREST_R = 6500; // 숲 나무를 놓는 거리
 const MIN_R = 45;
+const BUSH_R = 900; // 덤불을 놓는 거리(더 멀면 점 하나보다 작아요)
 // 후보 자리 간격: 숲은 촘촘히(멀수록 넓게), 들판의 외딴 나무는 예전처럼 성기게
 const stepAt = (r) => Math.max(4.5, r * 0.012);
 const sparseStepAt = (r) => Math.max(7, r * 0.03);
 const NEAR_R = 520;
+const NEAR_MAX = 520;
 // 가까운 나무의 생김새 갈래: [treeKit 종류, 씨앗]
 const VARIANTS = {
   decid: [['broad', 1], ['broad', 2], ['vase', 3]],
@@ -77,7 +79,10 @@ export function createTrees(ctx, { model, groundY, siteH, shading }) {
       const s = model.sample(x, z);
       if (s.water > 0.5 || s.rock > 0.5) continue;
       const above = s.h - s.level;
-      const forest = Math.min(1, Math.max(0, (above - 12) / 18 + (fbm(x / 160, z / 160, 3) - 0.5) * 0.8)) * (1 - s.sand * 0.9);
+      const hill = Math.max(0, (above - 7) / 16 + (fbm(x / 160, z / 160, 3) - 0.5) * 0.8);
+      // 들판에도 수백 m 크기의 숲 덩어리(작은 숲)가 군데군데 있어요(자연 그대로의 들).
+      const grove = Math.max(0, (fbm(x / 420 + 13, z / 420 - 5, 3) - 0.6) * 4);
+      const forest = Math.min(1, hill + grove) * (1 - s.sand * 0.9);
       const shoreK = s.shore > 0 && s.shore < 70 ? 1 - s.shore / 70 : 0;
       let kind = null;
       const roll = rand(id, 3);
@@ -86,19 +91,25 @@ export function createTrees(ctx, { model, groundY, siteH, shading }) {
       const inForest = roll < forestP;
       // 소나무와 활엽수가 수백 m 크기의 무리로 섞여요(서울 둘레 산은 소나무가 많아요).
       if (inForest) kind = fbm(x / 260 + 31, z / 260, 3) * 0.7 + fbm(x / 900, z / 900 + 7, 2) * 0.3 > 0.4 + rand(id, 4) * 0.14 ? 'pine' : 'decid';
-      else if (rr < MAX_R && roll < forestP + (shoreK * 0.35 + s.sand * 0.04) * sparseK) kind = 'willow';
-      else if (rr < MAX_R && rand(id, 10) < 0.035 * sparseK) kind = rand(id, 5) < 0.6 ? 'decid' : 'willow';
+      else if (rr < MAX_R && roll < forestP + (shoreK * 0.6 + s.sand * 0.05) * sparseK) kind = 'willow';
+      else if (rr < MAX_R && rand(id, 10) < 0.07 * sparseK) kind = rand(id, 5) < 0.6 ? 'decid' : 'willow';
+      // 덤불: 가까운 들판에 낮은 떨기나무를 흩어 둬요(작은 활엽수 모양).
+      let bush = false;
+      if (!kind && rr < BUSH_R && rand(id, 12) < 0.1 * sparseK * (1 - s.sand * 0.7)) { kind = 'decid'; bush = true; }
       if (!kind) continue;
-      const near = rr < NEAR_R;
+      const near = rr < NEAR_R && !bush; // 덤불은 가까워도 가벼운 덩어리로 그려요
       const grow = near ? 1 : 1 + rr / 2200; // 먼 나무는 크게
       const y = groundY + (s.h - siteH) - curvatureDrop(rr) - (near ? 0.1 : 0.4);
-      const size = (0.8 + 0.4 * rand(id, 6)) * grow;
+      const size = (bush ? 0.3 + 0.18 * rand(id, 6) : 0.8 + 0.4 * rand(id, 6)) * grow;
       // 숲 덩어리는 옆 덩어리와 맞닿게 넓혀요(멀면 덩어리 하나가 여러 그루 몫이에요).
       const clump = inForest && !near ? Math.max(3.1 * size, 0.62 * step * (0.9 + 0.25 * rand(id, 11))) : 0;
       items.push({ kind, near, x, y, z, size, clump, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2, pick: rand(id, 9) });
     }
   }
   if (items.length === 0) return null;
+  // 자세히 그리는 나무는 가까운 것부터 NEAR_MAX 그루까지만(아이패드 속도). 나머지는 덩어리로 그려요.
+  const nearOnes = items.filter((t) => t.near).sort((a, b) => a.x * a.x + a.z * a.z - b.x * b.x - b.z * b.z);
+  for (let i = NEAR_MAX; i < nearOnes.length; i++) nearOnes[i].near = false;
 
   const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), sc = new Vector3(), up = new Vector3(0, 1, 0);
   const object3d = new Group();
