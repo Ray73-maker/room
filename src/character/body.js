@@ -16,17 +16,23 @@ export const DEFAULT_LOOK = {
   // 체형 배율: 어깨·가슴·허리·엉덩이 너비와 팔다리 굵기
   build: { shoulders: 1, chest: 1, waist: 1, hips: 1, limbs: 1 },
   skin: '#d9b294',
-  top: { color: '#5b6f86', sleeves: 'short' }, // sleeves: 'short' | 'long'
+  // style: 'tee'(둥근 목 티셔츠) | 'suit'(양복 윗도리: 앞이 V로 트여 흰 셔츠와 넥타이가 보이고, 소매 끝에 셔츠 소맷부리)
+  top: { color: '#5b6f86', sleeves: 'short', style: 'tee', shirt: '#f1f0ec', tie: '#101012' }, // sleeves: 'short' | 'long'
   bottom: { color: '#3a3d44' },
-  shoes: '#d8d8d4', // 운동화 윗부분(밑창은 더 밝은 흰색)
+  shoes: '#d8d8d4', // 신발 윗부분
+  soles: '#f4f3ef', // 밑창
   hair: { style: 'short', color: '#2a221d' }, // style: 'short' | 'none'
+  ears: true,
+  // 길이 배율: 팔(어깨~손목), 손가락. 키는 그대로예요.
+  proportions: { arms: 1, fingers: 1 },
 };
 
 const SIDES = 16; // 둘레를 나누는 수
 
 // 뼈: [이름, 부모, 키 173 cm일 때의 자리(서 있는 자세)]
-function boneTable(k, b) {
+function boneTable(k, b, pr) {
   const sh = 0.178 * b.shoulders, hp = 0.09 * b.hips;
+  const elbowY = 1.405 - 0.3 * pr.arms, wristY = elbowY - 0.243 * pr.arms;
   const t = [
     ['root', null, [0, 0, 0]],
     ['hips', 'root', [0, 0.95, 0]],
@@ -39,8 +45,8 @@ function boneTable(k, b) {
     t.push(
       [`clavicle${n}`, 'chest', [s * 0.03, 1.42, 0]],
       [`upperArm${n}`, `clavicle${n}`, [s * sh, 1.405, 0]],
-      [`foreArm${n}`, `upperArm${n}`, [s * (sh + 0.03), 1.105, 0.012]],
-      [`hand${n}`, `foreArm${n}`, [s * (sh + 0.05), 0.862, 0.004]],
+      [`foreArm${n}`, `upperArm${n}`, [s * (sh + 0.03 * pr.arms), elbowY, 0.012]],
+      [`hand${n}`, `foreArm${n}`, [s * (sh + 0.05 * pr.arms), wristY, 0.004]],
       [`thigh${n}`, 'hips', [s * hp, 0.9, 0]],
       [`shin${n}`, `thigh${n}`, [s * (hp + 0.005), 0.49, 0]],
       [`foot${n}`, `shin${n}`, [s * (hp + 0.01), 0.08, 0.005]],
@@ -127,7 +133,7 @@ function windingOutward(out, base, sides) {
  * rows: [{ pts: Vector3[], cols: Color[], w: 뼈 무게 }]. inside: 안쪽에 있는 점(면 방향을 맞춰요).
  * top: 첫 줄을 막을 꼭짓점(없으면 열어 둬요).
  */
-function sheet(out, rows, inside, top = null) {
+function sheet(out, rows, inside, top = null, closed = true) {
   const base = out.pos.length / 3, n = rows[0].pts.length;
   for (const row of rows) {
     row.pts.forEach((p, j) => {
@@ -142,7 +148,7 @@ function sheet(out, rows, inside, top = null) {
   const nrm = new Vector3().subVectors(b0, a0).cross(new Vector3().subVectors(c0, a0));
   const flip = nrm.dot(new Vector3().subVectors(a0, inside)) < 0;
   for (let i = 0; i < rows.length - 1; i++) {
-    for (let j = 0; j < n; j++) {
+    for (let j = 0; j < (closed ? n : n - 1); j++) {
       const a = base + i * n + j, b = base + i * n + ((j + 1) % n), c = a + n, d = b + n;
       if (flip) out.idx.push(a, c, b, b, c, d);
       else out.idx.push(a, b, c, b, d, c);
@@ -202,14 +208,17 @@ export function createBody(lookIn = {}) {
     top: { ...DEFAULT_LOOK.top, ...(lookIn.top || {}) },
     bottom: { ...DEFAULT_LOOK.bottom, ...(lookIn.bottom || {}) },
     hair: { ...DEFAULT_LOOK.hair, ...(lookIn.hair || {}) },
+    proportions: { ...DEFAULT_LOOK.proportions, ...(lookIn.proportions || {}) },
   };
+  const suit = look.top.style === 'suit';
   const k = look.height / 1.73;
   const B = look.build;
   const skin = new Color(look.skin), top = new Color(look.top.color), bottom = new Color(look.bottom.color);
   const shoes = new Color(look.shoes), hair = new Color(look.hair.color);
+  const shirt = new Color(look.top.shirt), tie = new Color(look.top.tie), PR = look.proportions;
 
   // ── 뼈대
-  const table = boneTable(k, B);
+  const table = boneTable(k, B, PR);
   const bones = {}, list = [], index = {};
   for (const t of table) {
     const bone = new Bone();
@@ -265,11 +274,15 @@ export function createBody(lookIn = {}) {
     1.13: (a) => 1 - drape(a, 0.72, 0.022),
     1.2: (a) => 1 - drape(a, 0.42, 0.016),
   };
-  torso.forEach((r) => { const f = torsoFold[+(r.p.y / k).toFixed(3)]; if (f) r.fold = f; });
+  if (!suit) torso.forEach((r) => { const f = torsoFold[+(r.p.y / k).toFixed(3)]; if (f) r.fold = f; });
   // 등세모근: 목 뒤에서 어깨로 내려오는 근육이라 몸통 꼭대기의 뒤쪽을 조금 올려요.
   const trap = (v, a) => { v.y += 0.012 * k * smooth(1.38 * k, 1.468 * k, v.y) * Math.max(0, -Math.sin(a)); };
   const TORSO_SIDES = 32;
-  tube(body, torso, FRONT, null, { sides: TORSO_SIDES, warp: trap });
+  // 양복이면 목 앞(셔츠 깃 위로 보이는 몸통 꼭대기)은 셔츠 색이에요.
+  const torsoColor = suit
+    ? (r, kk, v) => (v.y > 1.44 * k && Math.sin((kk / TORSO_SIDES) * Math.PI * 2) > 0.3 ? shirt : r.color)
+    : null;
+  tube(body, torso, FRONT, torsoColor, { sides: TORSO_SIDES, warp: trap });
 
   // ── 목(조금 굵고 짧게)
   tube(body, [
@@ -293,9 +306,12 @@ export function createBody(lookIn = {}) {
     return v;
   };
   {
-    const rib = top.clone().multiplyScalar(0.86);
+    const rib = suit ? shirt : top.clone().multiplyScalar(0.86);
     const neckY = (a) => (1.462 - 0.022 * Math.sin(a) + 0.01 * Math.cos(a) ** 2) * k;
-    const rows = [[-0.012, -0.002, top], [-0.006, 0.0035, rib], [0.002, 0.0035, rib], [0.006, -0.004, rib]].map(([dy, off, col]) => {
+    const collarRows = suit
+      ? [[-0.012, -0.002, shirt], [-0.006, 0.004, shirt], [0.012, 0.004, shirt], [0.018, -0.004, shirt]]
+      : [[-0.012, -0.002, top], [-0.006, 0.0035, rib], [0.002, 0.0035, rib], [0.006, -0.004, rib]];
+    const rows = collarRows.map(([dy, off, col]) => {
       const pts = [], cols = [];
       for (let j = 0; j < TORSO_SIDES; j++) {
         const a = (j / TORSO_SIDES) * Math.PI * 2;
@@ -305,6 +321,33 @@ export function createBody(lookIn = {}) {
       return { pts, cols, w: W(['chest', 0.7], ['neck', 0.3]) };
     });
     sheet(body, rows, V(0, 1.455, 0));
+  }
+  if (suit) {
+    // 양복 앞판: 가슴 위로 V자로 트인 자리에 흰 셔츠, 그 가운데 검은 넥타이(매듭은 목 아래).
+    const nearW = (y) => torso.reduce((b, r) => (Math.abs(r.p.y - y) < Math.abs(b.p.y - y) ? r : b)).w;
+    const front = (y0, y1, halfW, off, colorOf) => {
+      const rows = [];
+      for (let i = 0; i <= 22; i++) {
+        const y = lerp(y0, y1, i / 22) * k;
+        let ii = 1;
+        while (ii < torso.length - 1 && torso[ii].p.y < y) ii++;
+        const rx = lerp(torso[ii - 1].rx, torso[ii].rx, clamp01((y - torso[ii - 1].p.y) / (torso[ii].p.y - torso[ii - 1].p.y)));
+        const half = Math.min(1.2, (halfW(y / k) * k) / rx);
+        const pts = [], cols = [];
+        for (let j = 0; j <= 8; j++) {
+          const a = Math.PI / 2 + lerp(-half, half, j / 8);
+          pts.push(torsoAt(y, a, off(y / k) * k));
+          cols.push(colorOf(y / k));
+        }
+        rows.push({ pts, cols, w: nearW(y) });
+      }
+      sheet(body, rows, V(0, 1.3, 0), null, false);
+    };
+    // 셔츠: V의 꼭짓점은 명치(1.13 m), 위로 갈수록 넓어져 목 아래에서 7 cm쯤
+    front(1.13, 1.47, (y) => 0.072 * smooth(1.13, 1.44, y) ** 0.8, () => 0.0015, () => shirt);
+    // 넥타이: 매듭(1.42~1.445 m)에서 아래로 조금 넓어지고, 끝은 V 꼭짓점 아래로 들어가요.
+    front(1.12, 1.445, (y) => (y > 1.42 ? 0.012 : lerp(0.02, 0.011, smooth(1.2, 1.42, y)) * smooth(1.12, 1.17, y)),
+      (y) => (y > 1.42 ? 0.0075 : 0.004), (y) => (y > 1.42 ? tie.clone().multiplyScalar(1.4) : tie));
   }
 
   for (const [s, n] of [[1, 'R'], [-1, 'L']]) {
@@ -329,7 +372,7 @@ export function createBody(lookIn = {}) {
       [1.85, 0.03, 0.024, W([`foreArm${n}`, 1])],
       [2, 0.027, 0.021, W([`foreArm${n}`, 0.5], [`hand${n}`, 0.5])],
     ];
-    const hemT = look.top.sleeves === 'long' ? 1.9 : 0.42;
+    let hemT = look.top.sleeves === 'long' ? 1.88 : 0.42;
     const radiusAt = (t, col) => {
       for (let i = 1; i < armRows.length; i++) {
         if (t <= armRows[i][0]) {
@@ -346,8 +389,13 @@ export function createBody(lookIn = {}) {
       if (t > hemT && !hemDone) {
         // 옷단: 윗옷 색으로 조금 넓게, 바로 아래에서 살갗으로
         const hem = ring(along(hemT), radiusAt(hemT, 0) * 1.1 * L, radiusAt(hemT, 1) * 1.1 * L, weightAt(hemT), top);
-        hem.fold = (a) => 1 + 0.03 * Math.sin(4 * a + 0.5);
+        if (!suit) hem.fold = (a) => 1 + 0.03 * Math.sin(4 * a + 0.5);
         armRings.push(hem);
+        if (suit) {
+          armRings.push(ring(along(hemT + 0.006), radiusAt(hemT, 0) * 0.99 * L, radiusAt(hemT, 1) * 0.99 * L, weightAt(hemT), shirt));
+          armRings.push(ring(along(hemT + 0.03), radiusAt(hemT, 0) * 0.97 * L, radiusAt(hemT, 1) * 0.97 * L, weightAt(hemT), shirt));
+          hemT += 0.032;
+        }
         armRings.push(ring(along(hemT + 0.008), radiusAt(hemT, 0) * 0.97 * L, radiusAt(hemT, 1) * 0.97 * L, weightAt(hemT), skin));
         hemDone = true;
       }
@@ -356,7 +404,7 @@ export function createBody(lookIn = {}) {
       const sleeveK = t < hemT && t > 0 ? 1.03 : 1;
       const r = ring(p, rx * L * sleeveK, rz * L * sleeveK, w, t < hemT ? top : skin);
       // 소매 주름: 겨드랑이 쪽(ang 0 언저리가 몸 쪽)에 잔주름이 져요.
-      if (t > 0 && t < hemT) r.fold = (a) => 1 + 0.035 * Math.sin(3 * a + t * 9) * (0.5 + 0.5 * Math.cos(a));
+      if (!suit && t > 0 && t < hemT) r.fold = (a) => 1 + 0.035 * Math.sin(3 * a + t * 9) * (0.5 + 0.5 * Math.cos(a));
       armRings.push(r);
     }
     tube(body, armRings, FRONT, null, { startCap: 0.2 });
@@ -367,11 +415,11 @@ export function createBody(lookIn = {}) {
     const hp = (d) => wr.clone().addScaledVector(dir, d * k);
     const hw = W([`hand${n}`, 1]);
     tube(body, [
-      ring(hp(-0.01), 0.027, 0.02, W([`hand${n}`, 0.6], [`foreArm${n}`, 0.4]), skin),
-      ring(hp(0.025), 0.037, 0.022, hw, skin),
-      ring(hp(0.06), 0.042, 0.021, hw, skin),
-      ring(hp(0.088), 0.043, 0.017, hw, skin),
-      ring(hp(0.098).addScaledVector(palmSide, 0.002 * k), 0.039, 0.013, hw, skin),
+      ring(hp(-0.01), 0.027 * L, 0.02 * L, W([`hand${n}`, 0.6], [`foreArm${n}`, 0.4]), skin),
+      ring(hp(0.025), 0.037 * L, 0.022 * L, hw, skin),
+      ring(hp(0.06), 0.042 * L, 0.021 * L, hw, skin),
+      ring(hp(0.088), 0.043 * L, 0.017 * L, hw, skin),
+      ring(hp(0.098).addScaledVector(palmSide, 0.002 * k), 0.039 * L, 0.013 * L, hw, skin),
     ], palmSide);
     // 손가락: [손바닥 너비 방향 자리(-가 엄지 쪽 = 앞), 마디 길이 셋, 굵기]
     const bendAxis = new Vector3().crossVectors(dir, palmSide).normalize();
@@ -381,11 +429,11 @@ export function createBody(lookIn = {}) {
       const pts = [p.clone()];
       segs.forEach((len, i) => {
         d.applyAxisAngle(axis, bends[i]);
-        p = p.clone().addScaledVector(d, len * k);
+        p = p.clone().addScaledVector(d, len * k * PR.fingers);
         pts.push(p);
       });
       const taper = [1.06, 1, 0.92, 0.8];
-      tube(body, pts.map((q, i) => ring(q, rad * taper[i], rad * taper[i] * 0.88, hw, skin)), palmSide);
+      tube(body, pts.map((q, i) => ring(q, rad * L * taper[i], rad * L * taper[i] * 0.88, hw, skin)), palmSide);
     };
     for (const [off, segs, rad, curl] of [
       [-0.025, [0.042, 0.025, 0.019], 0.0092, 1],
@@ -393,7 +441,7 @@ export function createBody(lookIn = {}) {
       [0.0085, [0.042, 0.025, 0.019], 0.009, 1.15],
       [0.025, [0.033, 0.02, 0.017], 0.0079, 1.25],
     ]) {
-      const start = hp(0.09).add(V(0, 0, off)).addScaledVector(palmSide, 0.002 * k);
+      const start = hp(0.09).add(V(0, 0, off * L)).addScaledVector(palmSide, 0.002 * k);
       const d0 = dir.clone().add(new Vector3(0, 0, off * 1.2));
       finger(start, d0, segs, rad, [0.12 * curl, 0.3 * curl, 0.22 * curl], bendAxis);
     }
@@ -448,7 +496,7 @@ export function createBody(lookIn = {}) {
       [-0.215, 0.025, 0.033, 0.024],
       [-0.235, 0.022, 0.016, 0.012],
     ].map(([z, yc, rx, ry]) => ring(V(fx, yc, z), rx * L, ry, W([`foot${n}`, 1]), shoes));
-    const sole = new Color(0xf4f3ef);
+    const sole = new Color(look.soles);
     tube(body, footRings, new Vector3(0, 1, 0), (r, kk, v) => (v.y < 0.014 * k ? sole : shoes));
   }
 
@@ -475,7 +523,7 @@ export function createBody(lookIn = {}) {
   ];
   tube(head, headRings, FRONT);
   // 귀
-  for (const s of [1, -1]) {
+  for (const s of look.ears ? [1, -1] : []) {
     tube(head, [
       ring(V(s * 0.072, 1.6, 0.012), 0.004, 0.012, null, skin),
       ring(V(s * 0.08, 1.625, 0.014), 0.008, 0.02, null, skin),
