@@ -14,10 +14,10 @@ const FOREST_R = 6500; // 숲 나무를 놓는 거리
 const MIN_R = 45;
 const BUSH_R = 900; // 덤불을 놓는 거리(더 멀면 점 하나보다 작아요)
 // 후보 자리 간격: 숲은 촘촘히(멀수록 넓게), 들판의 외딴 나무는 예전처럼 성기게
-const stepAt = (r) => Math.max(4.5, r * 0.012);
+const stepAt = (r) => Math.max(4.5, r * 0.015);
 const sparseStepAt = (r) => Math.max(7, r * 0.03);
 const NEAR_R = 520;
-const NEAR_MAX = 520;
+const NEAR_MAX = 400;
 // 가까운 나무의 생김새 갈래: [treeKit 종류, 씨앗]
 const VARIANTS = {
   decid: [['broad', 1], ['broad', 2], ['vase', 3]],
@@ -103,7 +103,7 @@ export function createTrees(ctx, { model, groundY, siteH, shading }) {
       const size = (bush ? 0.3 + 0.18 * rand(id, 6) : 0.8 + 0.4 * rand(id, 6)) * grow;
       // 숲 덩어리는 옆 덩어리와 맞닿게 넓혀요(멀면 덩어리 하나가 여러 그루 몫이에요).
       const clump = inForest && !near ? Math.max(3.1 * size, 0.62 * step * (0.9 + 0.25 * rand(id, 11))) : 0;
-      items.push({ kind, near, x, y, z, size, clump, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2, pick: rand(id, 9) });
+      items.push({ kind, near, bush, x, y, z, size, clump, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2, pick: rand(id, 9) });
     }
   }
   if (items.length === 0) return null;
@@ -152,8 +152,9 @@ export function createTrees(ctx, { model, groundY, siteH, shading }) {
   const CLUMP = 7; // 이보다 넓은 숲 덩어리는 납작한 우듬지 덩어리로 그려요
   const solo = far.filter((t) => t.clump < CLUMP);
   const farPines = far.filter((t) => t.kind === 'pine'), farLeafy = far.filter((t) => t.kind !== 'pine');
-  // 덩어리 모양: 1.5 km 안은 조금 더 둥글게(면 80개), 그 밖은 단순하게(면 20개)
-  const nearLeafy = farLeafy.filter((t) => Math.hypot(t.x, t.z) < 1500), farthest = farLeafy.filter((t) => Math.hypot(t.x, t.z) >= 1500);
+  // 덩어리 모양: 900 m 안은 조금 더 둥글게(면 80개), 그 밖과 덤불은 단순하게(면 20개)
+  const round = (t) => !t.bush && Math.hypot(t.x, t.z) < 900;
+  const nearLeafy = farLeafy.filter(round), farthest = farLeafy.filter((t) => !round(t));
   const trunks = add(new InstancedMesh(white(new CylinderGeometry(0.16, 0.24, 1, 5).translate(0, 0.5, 0)), shading.bark, Math.max(1, solo.length)), solo.length);
   const crowns = add(new InstancedMesh(crownGeometry(1), shading.bark, Math.max(1, nearLeafy.length)), nearLeafy.length);
   const crownsLo = add(new InstancedMesh(crownGeometry(0), shading.bark, Math.max(1, farthest.length)), farthest.length);
