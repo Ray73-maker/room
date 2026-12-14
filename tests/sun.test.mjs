@@ -2,7 +2,7 @@
 // 실행: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { sunPosition, sunTimes, sunDirection, kstDate, kstParts } from '../src/sun.js';
+import { sunPosition, sunTimes, sunDirection, kstDate, kstParts, CHECK_SITE } from '../src/sun.js';
 
 const near = (actual, expected, tol, label) =>
   assert.ok(
@@ -25,7 +25,7 @@ test('2026-12-02 시각별 방위각과 고도', () => {
     [18, 249.2, -9.1],
   ];
   for (const [hour, az, el] of rows) {
-    const p = sunPosition(kstDate(2026, 12, 2, hour, 0));
+    const p = sunPosition(kstDate(2026, 12, 2, hour, 0), CHECK_SITE.lat, CHECK_SITE.lon);
     near(p.azimuth, az, 0.15, `${hour}시 방위각`);
     near(p.elevation, el, 0.15, `${hour}시 고도`);
   }
@@ -39,7 +39,7 @@ test('해 뜸, 남중, 해 짐, 남중 고도', () => {
     [2027, 6, 21, 5 * 60 + 11, 12 * 60 + 33, 19 * 60 + 56, 76.0],
   ];
   for (const [y, m, d, rise, noon, set, noonEl] of rows) {
-    const t = sunTimes(y, m, d);
+    const t = sunTimes(y, m, d, CHECK_SITE.lat, CHECK_SITE.lon);
     const label = `${y}-${m}-${d}`;
     near(minutesOfDay(t.sunrise), rise, 1.5, `${label} 해 뜸(분)`);
     near(minutesOfDay(t.noon), noon, 1.5, `${label} 남중(분)`);
