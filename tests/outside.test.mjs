@@ -52,3 +52,16 @@ test('남쪽 창 바깥벽에서 10 m 앞이 한강이에요', async () => {
   assert.equal(placed.sample(u, wall.z1 + 200).water, 1, '200 m 앞도 물(강폭)');
   assert.equal(placed.sample(0, 0).water, 0, '건물 자리는 땅');
 });
+
+test('강물은 하구(서쪽) 쪽으로 흐르고, 물가로 갈수록 느려져요', async () => {
+  const L = await import('../src/layout.js');
+  const { SITE } = await import('../src/sun.js');
+  const { createTerrainModel } = await import('../src/outside/terrain.js');
+  const { placeByRiver } = await import('../src/outside/index.js');
+  const m = placeByRiver(createTerrainModel(L.OUTSIDE, SITE), L.OUTSIDE, L);
+  const mid = m.sample(0, 200), edge = m.sample(0, 25), land = m.sample(0, -50);
+  assert.ok(mid.flowX < -0.4, `가운데 물살이 서쪽으로: ${mid.flowX}`);
+  assert.ok(Math.hypot(mid.flowX, mid.flowZ) <= L.OUTSIDE.flowSpeed.han + 1e-9, '한강 빠르기를 넘지 않음');
+  assert.ok(Math.hypot(edge.flowX, edge.flowZ) < Math.hypot(mid.flowX, mid.flowZ), '물가는 더 느림');
+  assert.equal(Math.hypot(land.flowX, land.flowZ), 0, '땅에는 물살이 없음');
+});

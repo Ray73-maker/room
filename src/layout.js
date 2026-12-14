@@ -379,6 +379,7 @@ export const OUTSIDE = {
   radius: 45000, // 땅을 그리는 반지름(m)
   rings: 150, // 가운데에서 바깥으로 나눈 칸 수(가까울수록 촘촘해요)
   segments: 360, // 한 바퀴를 나눈 칸 수
+  flowSpeed: { han: 0.8, stream: 0.45 }, // 물이 흘러가는 빠르기(초속 m): 한강, 지류
   hazeDistance: 22000, // 먼 곳이 지평선 하늘색으로 흐려지는 거리(m, 이 거리에서 약 3분의 2가 흐려져요)
   waterLevel: 2.5, // 한강 물높이(해발, m). 동쪽 상류로 갈수록 조금씩 높아져요
   waterRisePerKmEast: 0.5,

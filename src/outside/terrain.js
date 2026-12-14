@@ -83,9 +83,12 @@ export function createTerrainModel(O, site) {
 
   const hanLevel = (x) => O.waterLevel + Math.max(0, x) * O.waterRisePerKmEast / 1000;
 
-  /** 가장 가까운 물가까지의 거리(물 안이면 음수)와 그 물의 높이 */
+  /**
+   * 가장 가까운 물가까지의 거리(물 안이면 음수)와 그 물의 높이, 그리고 물이 흘러가는 방향(하구 쪽, 길이 1).
+   * 물길이 꺾이는 곳에서 방향이 툭 바뀌지 않게, 둘째로 가까운 마디의 방향을 조금 섞어요.
+   */
   function nearestWater(x, z) {
-    let best = Infinity, level = O.waterLevel;
+    let best = Infinity, level = O.waterLevel, han = false, b = null, second = Infinity, s2 = null;
     for (const s of segs) {
       if (x < s.minX || x > s.maxX || z < s.minZ || z > s.maxZ) continue;
       let t = ((x - s.x0) * s.dx + (z - s.z0) * s.dz) / (s.len * s.len);
@@ -93,11 +96,25 @@ export function createTerrainModel(O, site) {
       const px = s.x0 + s.dx * t, pz = s.z0 + s.dz * t;
       const d = Math.hypot(x - px, z - pz) - (s.w0 + (s.w1 - s.w0) * t) / 2;
       if (d < best) {
-        best = d;
+        second = best; s2 = b;
+        best = d; b = s; han = s.han;
         level = s.han ? hanLevel(px) : O.waterLevel + s.slope * (s.along + s.len * t);
+      } else if (d < second) {
+        second = d; s2 = s;
       }
     }
-    return { d: best, level };
+    // 물길 점은 하구에서 위쪽으로 적혀 있어서, 흘러가는 쪽은 마디 방향의 반대예요.
+    let fx = 0, fz = 0;
+    if (b) {
+      fx = -b.dx / b.len; fz = -b.dz / b.len;
+      if (s2) {
+        const k = Math.max(0, 1 - (second - best) / 200) * 0.5;
+        fx += (-s2.dx / s2.len) * k; fz += (-s2.dz / s2.len) * k;
+        const n = Math.hypot(fx, fz) || 1;
+        fx /= n; fz /= n;
+      }
+    }
+    return { d: best, level, han, fx, fz };
   }
 
   /** 섬 안쪽 정도(1이면 섬 한가운데 쪽, 0이면 섬 밖) */
@@ -110,7 +127,7 @@ export function createTerrainModel(O, site) {
       const k = smooth(1.08, 0.86, e + (fbm(x / 220, z / 220, 2) - 0.5) * 0.18);
       if (k > bestK) { bestK = k; best = { i, e }; }
     }
-    return best ? { k: bestK, h: best.i.h, e: best.e } : null;
+    return best ? { k: bestK, h: best.i.h, e: best.e, i: best.i, dx: x - best.i.x, dz: z - best.i.z } : null;
   }
 
   function mountainSum(x, z, onIsland) {
@@ -170,8 +187,23 @@ export function createTerrainModel(O, site) {
         rock = Math.max(rock, smooth(10, 30, hill.h) * 0.5);
       }
     }
+    // 물살: 물길을 따라 하구 쪽으로 흘러요. 모래섬 둘레에서는 섬 가장자리를 따라 돌아 흐르고, 얕은 물가에서는 느려져요.
+    let fx = w.fx, fz = w.fz;
+    if (isl && isl.e < 1.6) {
+      const { i } = isl;
+      const u = (isl.dx * i.c + isl.dz * i.s) / i.a, v = (-isl.dx * i.s + isl.dz * i.c) / i.b;
+      let nx = (u * i.c) / i.a - (v * i.s) / i.b, nz = (u * i.s) / i.a + (v * i.c) / i.b; // 섬 바깥쪽
+      const nl = Math.hypot(nx, nz) || 1;
+      nx /= nl; nz /= nl;
+      const k = smooth(1.6, 1.0, isl.e);
+      const dot = fx * nx + fz * nz;
+      fx -= nx * dot * k; fz -= nz * dot * k;
+      const fl = Math.hypot(fx, fz) || 1;
+      fx /= fl; fz /= fl;
+    }
+    const speed = water ? (w.han ? O.flowSpeed.han : O.flowSpeed.stream) * smooth(0.2, 2.2, w.level - h) : 0;
     // 물에 잠긴 정도(물가에서 부드럽게 이어져요)와 물이면 물낯 높이로 편 겉면 높이
-    return { h, surface: Math.max(h, w.level), depth: h - w.level, water, sand, rock, shore, level: w.level };
+    return { h, surface: Math.max(h, w.level), depth: h - w.level, water, sand, rock, shore, level: w.level, flowX: fx * speed, flowZ: fz * speed };
   }
 
   return { sample, mountains, islands, segs };

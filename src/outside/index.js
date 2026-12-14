@@ -40,6 +40,7 @@ export function create(ctx) {
   const count = grid.xs.length;
   const pos = new Float32Array(count * 3);
   const info = new Float32Array(count * 5); // 물, 모래, 바위, 숲 무늬, 소나무 비율
+  const flow = new Float32Array(count * 2); // 물살(초속 m)
   const shading = createOutsideShading(O.hazeDistance);
   for (let i = 0; i < count; i++) {
     const x = grid.xs[i], z = grid.zs[i];
@@ -51,6 +52,8 @@ export function create(ctx) {
     info[i * 5] = Math.max(-5, Math.min(5, s.depth));
     info[i * 5 + 1] = s.sand;
     info[i * 5 + 2] = s.rock;
+    flow[i * 2] = s.flowX || 0;
+    flow[i * 2 + 1] = s.flowZ || 0;
     info[i * 5 + 3] = fbm(x / 160, z / 160, 3);
     info[i * 5 + 4] = fbm(x / 260 + 31, z / 260, 3) * 0.7 + fbm(x / 900, z / 900 + 7, 2) * 0.3; // 나무 놓는 쪽과 같은 소나무 무리
   }
@@ -77,6 +80,7 @@ export function create(ctx) {
     surf[i * 3 + 2] = (1 - forest) * (1 - rock) * (1 - sand * 0.8);
   }
   geometry.setAttribute('aInfo', new BufferAttribute(surf, 3));
+  geometry.setAttribute('aFlow', new BufferAttribute(flow, 2));
 
   const ground = new Mesh(geometry, shading.terrain);
   ground.name = 'outside-ground';

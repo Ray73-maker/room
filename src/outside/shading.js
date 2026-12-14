@@ -39,14 +39,17 @@ vec3 aerial(vec3 c, float d) {
 const TERRAIN_VERT = /* glsl */ `
 #include <common>
 attribute vec3 aInfo; // x: 물낯에서 잰 높이(물 밑이면 음수), y: 숲, z: 풀밭
+attribute vec2 aFlow; // 물살(초속 m, 동쪽·남쪽)
 varying vec3 vColor;
 varying vec3 vN;
 varying vec3 vWorld;
 varying vec3 vInfo;
+varying vec2 vFlow;
 void main() {
   vColor = color;
   vN = normal;
   vInfo = aInfo;
+  vFlow = aFlow;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorld = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -60,6 +63,14 @@ varying vec3 vColor;
 varying vec3 vN;
 varying vec3 vWorld;
 varying vec3 vInfo;
+varying vec2 vFlow;
+// 물결 높이: 큰 물결과 잔물결 두 겹
+float ripple(vec2 q) { return vnoise(q * 0.3) + vnoise(q * 1.2 + 9.1) * 0.5; }
+// 물살에 실려 가는 물결. 한 벌만 계속 밀면 물살이 다른 곳끼리 무늬가 찢어지므로,
+// 반 주기 어긋난 두 벌을 번갈아 섞어요(한 벌이 멀리 밀려나기 전에 다른 벌로 넘어가요).
+float flowing(vec2 p, vec2 flow, float b0, float ph0, float ph1, float T) {
+  return ripple(p - flow * (ph0 * T)) * b0 + ripple(p - flow * (ph1 * T) + vec2(17.3, 5.1)) * (1.0 - b0);
+}
 void main() {
   vec3 n = normalize(vN);
   float d = length(vWorld - cameraPosition);
@@ -88,13 +99,25 @@ void main() {
   float wet = 1.0 - smoothstep(-edge, edge, vInfo.x);
   c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.35, vInfo.x)) * (1.0 - wet);
   if (wet > 0.0) {
-    // 물결: 두 겹의 잔물결이 천천히 흘러요. 멀수록 잔잔해 보여요.
+    // 물결이 물살을 따라 하구 쪽으로 흘러가요. 멀수록 잔잔해 보여요.
     float fade = 1.0 - smoothstep(150.0, 2500.0, d);
-    vec2 q = p * 0.3 + uTime * vec2(0.05, 0.02);
-    vec2 q2 = p * 1.2 - uTime * vec2(0.03, 0.08);
-    float h0 = vnoise(q), hx = vnoise(q + vec2(0.35, 0.0)), hz = vnoise(q + vec2(0.0, 0.35));
-    float k0 = vnoise(q2), kx = vnoise(q2 + vec2(0.35, 0.0)), kz = vnoise(q2 + vec2(0.0, 0.35));
-    vec3 wn = normalize(vec3(-((hx - h0) + (kx - k0) * 0.5) * 1.1 * fade, 1.0, -((hz - h0) + (kz - k0) * 0.5) * 1.1 * fade));
+    const float T = 5.0;
+    float ph0 = fract(uTime / T), ph1 = fract(uTime / T + 0.5);
+    float b0 = 1.0 - abs(2.0 * ph0 - 1.0);
+    // 바람결: 물살과 상관없이 천천히 일렁이는 잔물결(흐름이 느린 물가도 살아 보여요)
+    vec2 wind = uTime * vec2(0.03, -0.05);
+    float e = 1.2;
+    float h0 = flowing(p, vFlow, b0, ph0, ph1, T) + vnoise((p + wind) * 2.2) * 0.25;
+    float hx = flowing(p + vec2(e, 0.0), vFlow, b0, ph0, ph1, T) + vnoise((p + vec2(e, 0.0) + wind) * 2.2) * 0.25;
+    float hz = flowing(p + vec2(0.0, e), vFlow, b0, ph0, ph1, T) + vnoise((p + vec2(0.0, e) + wind) * 2.2) * 0.25;
+    vec3 wn = normalize(vec3(-(hx - h0) * 1.15 * fade, 1.0, -(hz - h0) * 1.15 * fade));
+    // 물살 결: 흐르는 쪽으로 길게 늘어난 엷은 줄무늬가 물살 빠르기로 떠내려가요.
+    float speed = length(vFlow);
+    vec2 fd = speed > 1e-3 ? vFlow / speed : vec2(1.0, 0.0);
+    vec2 fs = vec2(-fd.y, fd.x);
+    float along = dot(p, fd) - speed * uTime, across = dot(p, fs);
+    float streak = vnoise(vec2(along / 7.0, across / 0.8)) * 0.6 + vnoise(vec2(along / 2.5, across / 0.35) + 3.7) * 0.4;
+    float foam = smoothstep(0.66, 0.92, streak) * smoothstep(0.05, 0.4, speed) * (1.0 - smoothstep(60.0, 600.0, d));
     vec3 V = normalize(cameraPosition - vWorld);
     vec3 R = reflect(-V, wn);
     R.y = abs(R.y);
@@ -102,7 +125,9 @@ void main() {
     vec3 sky = mix(uHorizon, uZenith, clamp(R.y * 1.7, 0.0, 1.0));
     vec3 deep = uWater * lightAt(vec3(0.0, 1.0, 0.0));
     vec3 glint = uSun * pow(max(dot(R, uSunDir), 0.0), 350.0) * 0.5;
-    c = mix(c, mix(deep, sky, fres) + glint, wet);
+    vec3 surfaceC = mix(deep, sky, fres) + glint;
+    surfaceC = mix(surfaceC, uAmb * RECIPROCAL_PI * 0.55 + uSun * RECIPROCAL_PI * 0.08, foam * 0.45);
+    c = mix(c, surfaceC, wet);
   }
   gl_FragColor = vec4(aerial(c, d), 1.0);
   #include <tonemapping_fragment>
