@@ -114,7 +114,7 @@ try {
     for (const key of ['KeyW', 'KeyD', 'KeyS', 'KeyA']) {
       const c0 = await chairAt();
       await page.keyboard.down(key);
-      await page.waitForTimeout(1200);
+      await page.waitForTimeout(2000); // 느린 환경에서도 0.15 m 넘게 굴러가도록 넉넉히 눌러요
       await page.keyboard.up(key);
       await frames(page, 30);
       const c1 = await chairAt();
