@@ -18,15 +18,15 @@ export const DEFAULT_LOOK = {
   skin: '#d9b294',
   top: { color: '#5b6f86', sleeves: 'short' }, // sleeves: 'short' | 'long'
   bottom: { color: '#3a3d44' },
-  shoes: '#e8e6e1',
+  shoes: '#d8d8d4', // 운동화 윗부분(밑창은 더 밝은 흰색)
   hair: { style: 'short', color: '#2a221d' }, // style: 'short' | 'none'
 };
 
-const SIDES = 14; // 둘레를 나누는 수
+const SIDES = 16; // 둘레를 나누는 수
 
 // 뼈: [이름, 부모, 키 173 cm일 때의 자리(서 있는 자세)]
 function boneTable(k, b) {
-  const sh = 0.185 * b.shoulders, hp = 0.09 * b.hips;
+  const sh = 0.178 * b.shoulders, hp = 0.09 * b.hips;
   const t = [
     ['root', null, [0, 0, 0]],
     ['hips', 'root', [0, 0.95, 0]],
@@ -181,97 +181,145 @@ export function createBody(lookIn = {}) {
   const body = sink();
   const FRONT = new Vector3(0, 0, -1);
 
-  // ── 몸통(엉덩이부터 목 밑까지). 허리띠(1.0 m) 아래는 바지, 위는 윗옷이에요.
+  // ── 몸통(엉덩이부터 목 밑까지). 허리띠 자리(1.0 m)에서 윗옷 자락이 바지 위로 살짝 덮여요.
+  // 어깨는 목에서 비스듬히 내려오는 등세모근 선을 따라 둥글게 이어지고, 엉덩이는 뒤로 조금 나와요.
   const torso = [
-    // y, 옆 반지름, 앞뒤 반지름, 앞뒤 치우침(+는 뒤), 뼈 무게, 어느 너비 배율을 따르는지
-    [0.8, 0.05, 0.05, 0, W(['hips', 1]), 'hips'],
-    [0.85, 0.145, 0.095, 0.005, W(['hips', 1]), 'hips'],
-    [0.92, 0.17, 0.11, 0.012, W(['hips', 1]), 'hips'],
-    [0.99, 0.163, 0.104, 0.006, W(['hips', 0.7], ['spine', 0.3]), 'hips'],
-    [1.05, 0.147, 0.095, 0, W(['hips', 0.3], ['spine', 0.7]), 'waist'],
-    [1.12, 0.15, 0.098, 0, W(['spine', 1]), 'waist'],
-    [1.19, 0.16, 0.105, -0.004, W(['spine', 0.5], ['chest', 0.5]), 'chest'],
-    [1.26, 0.172, 0.112, -0.01, W(['chest', 1]), 'chest'],
-    [1.33, 0.178, 0.11, -0.008, W(['chest', 1]), 'shoulders'],
-    [1.39, 0.175, 0.094, 0, W(['chest', 1]), 'shoulders'],
-    [1.435, 0.13, 0.074, 0, W(['chest', 1]), 'shoulders'],
-    [1.465, 0.065, 0.06, 0, W(['chest', 0.5], ['neck', 0.5]), 'shoulders'],
-  ].map(([y, rx, rz, cz, w, zone]) => ring(V(0, y, 0), rx * B[zone], rz * (zone === 'shoulders' ? 1 : B[zone]), w, y < 1.0 ? bottom : top, cz));
+    // y, 옆 반지름, 앞뒤 반지름, 앞뒤 치우침(+는 뒤), 뼈 무게, 어느 너비 배율을 따르는지, 윗옷이면 true
+    [0.795, 0.02, 0.02, 0.012, W(['hips', 1]), 'hips', false],
+    [0.81, 0.065, 0.062, 0.012, W(['hips', 1]), 'hips', false],
+    [0.835, 0.12, 0.08, 0.02, W(['hips', 1]), 'hips', false],
+    [0.87, 0.16, 0.095, 0.022, W(['hips', 1]), 'hips', false],
+    [0.92, 0.17, 0.106, 0.02, W(['hips', 1]), 'hips', false],
+    [0.965, 0.167, 0.106, 0.01, W(['hips', 0.8], ['spine', 0.2]), 'hips', false],
+    [0.995, 0.162, 0.102, 0.006, W(['hips', 0.7], ['spine', 0.3]), 'hips', false],
+    [0.997, 0.169, 0.108, 0.006, W(['hips', 0.7], ['spine', 0.3]), 'hips', true],
+    [1.02, 0.164, 0.104, 0.004, W(['hips', 0.5], ['spine', 0.5]), 'waist', true],
+    [1.07, 0.149, 0.097, 0, W(['spine', 1]), 'waist', true],
+    [1.13, 0.152, 0.1, -0.002, W(['spine', 1]), 'waist', true],
+    [1.2, 0.163, 0.108, -0.006, W(['spine', 0.5], ['chest', 0.5]), 'chest', true],
+    [1.27, 0.173, 0.115, -0.01, W(['chest', 1]), 'chest', true],
+    [1.33, 0.177, 0.112, -0.008, W(['chest', 1]), 'shoulders', true],
+    [1.38, 0.174, 0.102, -0.002, W(['chest', 1]), 'shoulders', true],
+    [1.41, 0.166, 0.09, 0.004, W(['chest', 1]), 'shoulders', true],
+    [1.435, 0.125, 0.077, 0.008, W(['chest', 1]), 'shoulders', true],
+    [1.455, 0.088, 0.066, 0.008, W(['chest', 0.7], ['neck', 0.3]), 'shoulders', true],
+    [1.468, 0.066, 0.06, 0.006, W(['chest', 0.5], ['neck', 0.5]), 'shoulders', true],
+  ].map(([y, rx, rz, cz, w, zone, isTop]) => ring(V(0, y, 0), rx * B[zone], rz * (zone === 'shoulders' ? 1 : B[zone]), w, isTop ? top : bottom, cz));
   tube(body, torso, FRONT);
 
-  // ── 목
+  // ── 목(조금 굵고 짧게)
   tube(body, [
-    ring(V(0, 1.44, 0), 0.058, 0.056, W(['chest', 0.6], ['neck', 0.4]), skin),
-    ring(V(0, 1.5, 0.004), 0.054, 0.054, W(['neck', 1]), skin),
-    ring(V(0, 1.555, 0.012), 0.052, 0.052, W(['neck', 0.5], ['head', 0.5]), skin),
-    ring(V(0, 1.585, 0.014), 0.048, 0.048, W(['head', 1]), skin),
+    ring(V(0, 1.44, 0.004), 0.062, 0.06, W(['chest', 0.6], ['neck', 0.4]), skin),
+    ring(V(0, 1.49, 0.008), 0.058, 0.058, W(['neck', 1]), skin),
+    ring(V(0, 1.535, 0.014), 0.055, 0.056, W(['neck', 0.5], ['head', 0.5]), skin),
+    ring(V(0, 1.57, 0.018), 0.05, 0.05, W(['head', 1]), skin),
   ], FRONT);
 
   for (const [s, n] of [[1, 'R'], [-1, 'L']]) {
-    // ── 팔(어깨에서 손목까지 한 관). 반소매면 위팔 위쪽만 윗옷 색이에요.
+    // ── 팔(어깨 꼭대기에서 손목까지 한 관). 어깨는 둥근 어깻살(삼각근)로 시작해요.
+    // 소매 끝에는 옷단이 있어서 살짝 넓었다가 살갗으로 바뀌어요.
     const sh = at(`upperArm${n}`), el = at(`foreArm${n}`), wr = at(`hand${n}`);
     const L = B.limbs;
-    const up = (t) => sh.clone().lerp(el, t), fo = (t) => el.clone().lerp(wr, t);
-    const sleeve = look.top.sleeves === 'long' ? 2 : 0.4; // 위팔 길이에 대한 비율(넘으면 아래팔까지)
-    const armRings = [
-      [sh.clone().add(V(-s * 0.025, 0.045, 0)), 0.045, 0.045, W([`clavicle${n}`, 0.5], [`upperArm${n}`, 0.5]), 0],
-      [up(0), 0.056, 0.053, W([`upperArm${n}`, 0.8], [`clavicle${n}`, 0.2]), 0],
-      [up(0.27), 0.052, 0.05, W([`upperArm${n}`, 1]), 0.27],
-      [up(0.6), 0.045, 0.045, W([`upperArm${n}`, 1]), 0.6],
-      [up(0.9), 0.04, 0.04, W([`upperArm${n}`, 0.8], [`foreArm${n}`, 0.2]), 0.9],
-      [up(1), 0.038, 0.036, W([`upperArm${n}`, 0.5], [`foreArm${n}`, 0.5]), 1],
-      [fo(0.16), 0.04, 0.038, W([`foreArm${n}`, 0.8], [`upperArm${n}`, 0.2]), 1.16],
-      [fo(0.4), 0.041, 0.036, W([`foreArm${n}`, 1]), 1.4],
-      [fo(0.75), 0.033, 0.026, W([`foreArm${n}`, 1]), 1.75],
-      [fo(1), 0.028, 0.02, W([`foreArm${n}`, 0.5], [`hand${n}`, 0.5]), 2],
-    ].map(([p, rx, rz, w, t]) => ring(p, rx * L, rz * L, w, t <= sleeve ? top : skin));
+    const along = (t) => (t <= 1 ? sh.clone().lerp(el, Math.max(0, t)) : el.clone().lerp(wr, t - 1));
+    const armRows = [
+      // t(0 어깨 ~ 1 팔꿈치 ~ 2 손목), 옆 반지름, 앞뒤 반지름, 뼈 무게
+      [-0.04, 0.044, 0.048, W([`upperArm${n}`, 0.6], [`clavicle${n}`, 0.4])],
+      [0.08, 0.054, 0.054, W([`upperArm${n}`, 0.9], [`clavicle${n}`, 0.1])],
+      [0.3, 0.052, 0.052, W([`upperArm${n}`, 1])],
+      [0.55, 0.046, 0.047, W([`upperArm${n}`, 1])],
+      [0.8, 0.041, 0.042, W([`upperArm${n}`, 1])],
+      [0.95, 0.038, 0.039, W([`upperArm${n}`, 0.7], [`foreArm${n}`, 0.3])],
+      [1, 0.037, 0.038, W([`upperArm${n}`, 0.5], [`foreArm${n}`, 0.5])],
+      [1.12, 0.041, 0.04, W([`foreArm${n}`, 0.8], [`upperArm${n}`, 0.2])],
+      [1.3, 0.042, 0.038, W([`foreArm${n}`, 1])],
+      [1.6, 0.036, 0.03, W([`foreArm${n}`, 1])],
+      [1.85, 0.03, 0.024, W([`foreArm${n}`, 1])],
+      [2, 0.027, 0.021, W([`foreArm${n}`, 0.5], [`hand${n}`, 0.5])],
+    ];
+    const hemT = look.top.sleeves === 'long' ? 1.9 : 0.42;
+    const radiusAt = (t, col) => {
+      for (let i = 1; i < armRows.length; i++) {
+        if (t <= armRows[i][0]) {
+          const a = armRows[i - 1], b = armRows[i];
+          return lerp(a[col + 1], b[col + 1], (t - a[0]) / (b[0] - a[0]));
+        }
+      }
+      return armRows[armRows.length - 1][col + 1];
+    };
+    const weightAt = (t) => armRows.reduce((best, r) => (Math.abs(r[0] - t) < Math.abs(best[0] - t) ? r : best))[3];
+    const armRings = [];
+    let hemDone = false;
+    for (const [t, rx, rz, w] of armRows) {
+      if (t > hemT && !hemDone) {
+        // 옷단: 윗옷 색으로 조금 넓게, 바로 아래에서 살갗으로
+        armRings.push(ring(along(hemT), radiusAt(hemT, 0) * 1.16 * L, radiusAt(hemT, 1) * 1.16 * L, weightAt(hemT), top));
+        armRings.push(ring(along(hemT + 0.008), radiusAt(hemT, 0) * 0.97 * L, radiusAt(hemT, 1) * 0.97 * L, weightAt(hemT), skin));
+        hemDone = true;
+      }
+      // 어깨 꼭대기(t < 0)는 어깨 관절에서 몸 쪽 위로 올라가 둥근 어깨를 만들어요.
+      const p = t < 0 ? sh.clone().add(V(s * 0.3 * t, -0.1 * t, 0)) : along(t); // 어깨 꼭대기는 둥근 어깻살
+      const sleeveK = t < hemT && t > 0 ? 1.05 : 1;
+      armRings.push(ring(p, rx * L * sleeveK, rz * L * sleeveK, w, t < hemT ? top : skin));
+    }
     tube(body, armRings, FRONT);
 
     // ── 손(손가락을 모은 장갑 모양). 손바닥이 몸 쪽을 봐요.
     const dir = new Vector3().subVectors(wr, el).normalize();
-    const hp = (d) => wr.clone().addScaledVector(dir, d * k);
+    const hp = (d) => wr.clone().addScaledVector(dir, d * k).add(V(-s * 0.03 * Math.max(0, (d - 0.06) / 0.12) ** 2, 0, 0));
     tube(body, [
-      ring(hp(-0.01), 0.026, 0.018, W([`hand${n}`, 0.6], [`foreArm${n}`, 0.4]), skin),
-      ring(hp(0.03), 0.038, 0.017, W([`hand${n}`, 1]), skin),
-      ring(hp(0.08), 0.045, 0.016, W([`hand${n}`, 1]), skin),
-      ring(hp(0.13), 0.042, 0.013, W([`hand${n}`, 1]), skin),
-      ring(hp(0.18), 0.026, 0.009, W([`hand${n}`, 1]), skin),
+      ring(hp(-0.01), 0.027, 0.02, W([`hand${n}`, 0.6], [`foreArm${n}`, 0.4]), skin),
+      ring(hp(0.03), 0.039, 0.022, W([`hand${n}`, 1]), skin),
+      ring(hp(0.075), 0.045, 0.021, W([`hand${n}`, 1]), skin),
+      ring(hp(0.115), 0.043, 0.018, W([`hand${n}`, 1]), skin),
+      ring(hp(0.155), 0.036, 0.014, W([`hand${n}`, 1]), skin),
+      ring(hp(0.18), 0.022, 0.01, W([`hand${n}`, 1]), skin),
+    ], new Vector3(-s, 0, 0));
+    // 엄지: 손바닥 앞쪽에서 비스듬히 앞으로
+    const th = (d, f) => hp(d).add(V(0, 0, -f));
+    tube(body, [
+      ring(th(0.02, 0.012), 0.013, 0.013, W([`hand${n}`, 1]), skin),
+      ring(th(0.055, 0.03), 0.011, 0.011, W([`hand${n}`, 1]), skin),
+      ring(th(0.09, 0.038), 0.009, 0.009, W([`hand${n}`, 1]), skin),
     ], new Vector3(-s, 0, 0));
 
     // ── 다리(엉덩이 안쪽에서 발목까지 한 관)
     const hipX = at(`thigh${n}`).x / k, kneeX = at(`shin${n}`).x / k, ankX = at(`foot${n}`).x / k;
     const legX = (y) => (y > 0.49 ? lerp(kneeX, hipX, (y - 0.49) / 0.41) : lerp(ankX, kneeX, (y - 0.08) / 0.41));
     const legRings = [
-      [0.97, 0.075, 0.08, 0, W(['hips', 0.6], [`thigh${n}`, 0.4])],
-      [0.9, 0.085, 0.09, 0, W(['hips', 0.3], [`thigh${n}`, 0.7])],
-      [0.82, 0.084, 0.088, -0.005, W([`thigh${n}`, 1])],
-      [0.7, 0.075, 0.078, 0, W([`thigh${n}`, 1])],
-      [0.58, 0.062, 0.064, 0, W([`thigh${n}`, 0.85], [`shin${n}`, 0.15])],
-      [0.52, 0.055, 0.058, 0, W([`thigh${n}`, 0.6], [`shin${n}`, 0.4])],
-      [0.47, 0.053, 0.056, 0, W([`thigh${n}`, 0.4], [`shin${n}`, 0.6])],
-      [0.42, 0.054, 0.058, 0.008, W([`shin${n}`, 1])],
-      [0.34, 0.056, 0.062, 0.012, W([`shin${n}`, 1])],
-      [0.22, 0.042, 0.045, 0.006, W([`shin${n}`, 1])],
-      [0.12, 0.036, 0.038, 0, W([`shin${n}`, 0.8], [`foot${n}`, 0.2])],
-      [0.085, 0.035, 0.037, 0, W([`shin${n}`, 0.5], [`foot${n}`, 0.5])],
+      [1.0, 0.07, 0.075, 0, W(['hips', 0.7], [`thigh${n}`, 0.3])],
+      [0.93, 0.09, 0.1, -0.008, W(['hips', 0.35], [`thigh${n}`, 0.65])],
+      [0.85, 0.089, 0.097, -0.006, W([`thigh${n}`, 1])],
+      [0.74, 0.079, 0.082, 0, W([`thigh${n}`, 1])],
+      [0.62, 0.067, 0.07, 0, W([`thigh${n}`, 0.9], [`shin${n}`, 0.1])],
+      [0.53, 0.059, 0.062, 0, W([`thigh${n}`, 0.65], [`shin${n}`, 0.35])],
+      [0.49, 0.057, 0.06, -0.002, W([`thigh${n}`, 0.5], [`shin${n}`, 0.5])],
+      [0.45, 0.056, 0.059, 0.004, W([`thigh${n}`, 0.3], [`shin${n}`, 0.7])],
+      [0.38, 0.059, 0.065, 0.012, W([`shin${n}`, 1])],
+      [0.3, 0.055, 0.061, 0.01, W([`shin${n}`, 1])],
+      [0.2, 0.047, 0.049, 0.004, W([`shin${n}`, 1])],
+      [0.13, 0.046, 0.048, 0, W([`shin${n}`, 0.85], [`foot${n}`, 0.15])],
+      [0.1, 0.046, 0.048, 0, W([`shin${n}`, 0.6], [`foot${n}`, 0.4])],
     ].map(([y, rx, rz, cz, w]) => {
       const zone = y > 0.8 ? B.hips : 1;
       return ring(V(legX(y), y, 0), rx * L * zone, rz * L, w, bottom, cz);
     });
     tube(body, legRings, FRONT);
 
-    // ── 신발(발뒤꿈치에서 발끝까지 앞쪽으로 뻗은 관)
+    // ── 운동화(발뒤꿈치에서 발끝까지 앞쪽으로 뻗은 관). 밑창은 더 밝은 흰색이에요.
     const fx = ankX;
     const footRings = [
-      [0.058, 0.045, 0.03, 0.03],
-      [0.045, 0.05, 0.042, 0.045],
-      [0.0, 0.056, 0.045, 0.054],
-      [-0.06, 0.046, 0.047, 0.044],
-      [-0.13, 0.034, 0.05, 0.032],
-      [-0.19, 0.027, 0.045, 0.025],
-      [-0.216, 0.022, 0.025, 0.015],
+      // z(+는 뒤꿈치 쪽), 가운데 높이, 옆 반지름, 위아래 반지름
+      [0.062, 0.045, 0.03, 0.035],
+      [0.045, 0.052, 0.046, 0.05],
+      [0.0, 0.05, 0.053, 0.05],
+      [-0.06, 0.045, 0.054, 0.045],
+      [-0.12, 0.036, 0.051, 0.036],
+      [-0.175, 0.029, 0.045, 0.029],
+      [-0.215, 0.025, 0.033, 0.024],
+      [-0.235, 0.022, 0.016, 0.012],
     ].map(([z, yc, rx, ry]) => ring(V(fx, yc, z), rx * L, ry, W([`foot${n}`, 1]), shoes));
-    tube(body, footRings, new Vector3(0, 1, 0));
+    const sole = new Color(0xf4f3ef);
+    tube(body, footRings, new Vector3(0, 1, 0), (r, kk, v) => (v.y < 0.014 * k ? sole : shoes));
   }
 
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0 });
@@ -288,10 +336,11 @@ export function createBody(lookIn = {}) {
   const headP = at('head');
   const head = sink();
   const H = (y, rx, rz, cz) => ring(V(0, y, 0), rx, rz, null, skin, cz);
+  // 턱 → 볼 → 정수리. 턱과 뒤통수를 조금 키워 달걀처럼 보이지 않게 해요.
   const headRings = [
-    H(1.525, 0.035, 0.03, -0.06), H(1.54, 0.055, 0.06, -0.035), H(1.57, 0.068, 0.085, -0.012),
-    H(1.61, 0.076, 0.098, -0.005), H(1.65, 0.079, 0.102, 0), H(1.69, 0.075, 0.098, 0.005),
-    H(1.72, 0.062, 0.082, 0.008), H(1.74, 0.04, 0.05, 0.01), H(1.75, 0.012, 0.012, 0.01),
+    H(1.513, 0.028, 0.03, -0.072), H(1.527, 0.052, 0.062, -0.04), H(1.553, 0.066, 0.086, -0.016),
+    H(1.585, 0.073, 0.097, -0.008), H(1.615, 0.078, 0.102, -0.004), H(1.65, 0.08, 0.104, 0),
+    H(1.69, 0.077, 0.101, 0.004), H(1.72, 0.066, 0.089, 0.008), H(1.742, 0.046, 0.062, 0.01), H(1.752, 0.014, 0.014, 0.01),
   ];
   tube(head, headRings, FRONT);
   // 귀
@@ -315,7 +364,7 @@ export function createBody(lookIn = {}) {
   if (look.hair.style !== 'none') {
     const hairS = sink();
     const hl = 1.698 * k; // 이마의 머리선 높이
-    const hairRings = headRings.slice(3).map((r, i) => ({ ...r, rx: r.rx * 1.08 + 0.004 * k, rz: r.rz * 1.07 + 0.004 * k, p: r.p.clone().add(V(0, i === 0 ? -0.012 : 0, 0.004)), color: hair }));
+    const hairRings = headRings.slice(4).map((r, i) => ({ ...r, rx: r.rx * 1.08 + 0.004 * k, rz: r.rz * 1.07 + 0.004 * k, p: r.p.clone().add(V(0, i === 0 ? -0.012 : 0, 0.004)), color: hair }));
     tube(hairS, hairRings, FRONT);
     const p = hairS.pos;
     for (let i = 0; i < p.length; i += 3) {

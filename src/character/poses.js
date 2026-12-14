@@ -11,9 +11,11 @@ const mirrorLR = (table) => {
 };
 
 export const POSES = {
+  // 선 자세: 팔에 힘을 빼서 팔꿈치가 조금 굽고, 손이 넓적다리 옆에 와요.
   stand: mirrorLR({
-    upperArmR: [0.02, 0, 0.04],
-    foreArmR: [0.12, 0, 0],
+    upperArmR: [0.04, 0, 0.07],
+    foreArmR: [0.22, 0, 0],
+    handR: [0.06, 0, -0.08],
   }),
   // 쪼그려 앉아 낮춘 자세(눈높이가 0.95 m쯤)
   crouch: mirrorLR({
