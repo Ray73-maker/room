@@ -216,7 +216,7 @@ export const FURNITURE = {
     yawDeg: 12, // 책상 정면에서 살짝 틀어 둔 각도
     radius: 0.3,
     seatH: 0.46,
-    seatedEye: 0.72, // 앉았을 때 좌판에서 눈까지(m)
+    seatedEye: 0.78, // 앉았을 때 좌판에서 눈까지(m, 키 173 cm 사람)
     standOff: 0.62, // 일어나면 의자 가운데에서 이만큼 떨어져 서요
   },
   wardrobe: {
@@ -249,6 +249,28 @@ export const FURNITURE = {
     headAt: 0.32, // 누우면 머리(눈)가 오는 자리: 머리맡 끝에서 잰 거리(m)
     lyingEye: 0.68, // 누웠을 때 눈높이(베개 위)
     standOff: 0.35, // 일어나면 침대 옆에서 이만큼 떨어져 서요
+  },
+};
+
+/**
+ * 사람(사용자 결정 21번). 거울에 비치는 나는 키 173 cm, 얼굴 없는 기본 모형이에요.
+ * 마을 주민도 같은 몸 만들기(src/character/body.js)에 이 값들만 바꿔서 만들어요.
+ * layer: 사람 몸을 그리는 층. 내 눈과 거울 속 카메라가 이 층을 봐요(방 안 반사광·밝기 재기·누르기에는 안 걸려요).
+ */
+export const CHARACTER = {
+  layer: 3,
+  // 머리와 머리카락을 그리는 층. 눈이 머리 속에 있어서, 내 눈으로 보는 화면에는 머리를 안 그리고 거울에만 그려요.
+  headLayer: 4,
+  // 한 걸음 두 번(왼발·오른발)에 가는 거리(m): 걷기, 달리기
+  stride: { walk: 1.3, run: 2.0 },
+  self: {
+    height: 1.73,
+    build: { shoulders: 1, chest: 1, waist: 1, hips: 1, limbs: 1 },
+    skin: '#d9b294',
+    top: { color: '#5b6f86', sleeves: 'short' },
+    bottom: { color: '#3a3d44' },
+    shoes: '#e8e6e1',
+    hair: { style: 'short', color: '#2a221d' },
   },
 };
 
@@ -361,6 +383,8 @@ export const CAPTURE_SPOTS = [
   { id: 'desk', name: '책상 앞', pos: [1.45, 1.6, 1.55], look: [3.3, 0.75, 2.75], fov: 62 },
   { id: 'door', name: '책상 방에서 사이 문 너머', pos: [2.3, 1.6, 2.5], look: [-1.6, 1.1, 3.35], fov: 62 },
   { id: 'bed', name: '침대 쪽', pos: [-1.8, 1.6, 4.4], look: [-2.1, 0.7, 0.6], fov: 68 },
+  { id: 'mirror-self', name: '거울 앞(거울에 비친 나)', pos: [-1.45, 1.6, 3.31], look: [-2.94, 1.2, 3.31], fov: 62 },
+  { id: 'look-down', name: '책상 방에서 내려다본 내 몸', pos: [1.4, 1.6, 2.4], look: [1.4, 0, 1.75], fov: 68 },
   { id: 'exit', name: '현관문', pos: [1.35, 1.6, 2.7], look: [0.95, 1.1, 0], fov: 62 },
   { id: 'mirror', name: '거울 앞', pos: [-1.05, 1.6, 3.45], look: [-2.94, 1.15, 3.31], fov: 62 },
   { id: 'shelves', name: '옷장과 책장', pos: [-2.55, 1.6, 3.3], look: [-0.4, 1.0, 1.35], fov: 68 },

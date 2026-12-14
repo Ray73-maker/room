@@ -42,6 +42,10 @@ export function create(ctx) {
   glass.userData.noAO = true; // 구석 그늘 계산에서 빼요
   glass.userData.skipGI = true; // 반사광을 계산하는 동안에는 숨겨요
   g.add(glass);
+  // 거울에는 내 몸(src/character/self.js)이 머리까지 비쳐요. 머리는 따로 된 층이라 내 눈으로 보는 화면에는 안 나와요.
+  const mirrorCam = glass.getReflectionCamera(ctx.camera);
+  mirrorCam.layers.enable(L.CHARACTER.layer);
+  mirrorCam.layers.enable(L.CHARACTER.headLayer);
 
   // 거울이 있는 방에 있거나, 옆방에서 열린 문 너머로 볼 수 있을 때만 다시 그려요.
   const others = L.DOORS.filter((d) => !L.WALLS.find((x) => x.id === d.wall).exterior);

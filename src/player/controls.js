@@ -205,6 +205,17 @@ export function createPlayer(ctx) {
     update,
     get stickHome() { return touchUi ? { ...home } : null; },
     getPose: () => ({ ...pose }),
+    /** 거울에 비치는 몸(src/character/self.js)이 따라갈 자세 */
+    get bodyState() {
+      return {
+        rest: rest ? rest.kind : null,
+        x: pose.x, z: pose.z, feet, yaw: pose.yaw, pitch: pose.pitch,
+        crouch: Math.max(0, Math.min(1, (P.eyeHeight - eye) / (P.eyeHeight - CROUCH_EYE))),
+        lieBody: rest?.kind === 'lie' ? rest.body : null,
+        headYaw: rest?.kind === 'lie' ? rest.headYaw : 0,
+        headPitch: rest?.kind === 'lie' ? rest.headPitch : 0,
+      };
+    },
     /** 앉거나 누워 있으면 'sit' 또는 'lie', 서 있으면 null */
     get resting() { return rest ? rest.kind : null; },
     /** 누운 방향: 0 바로 누움, -1 왼쪽, 1 오른쪽 */
