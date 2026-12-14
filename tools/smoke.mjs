@@ -90,6 +90,53 @@ try {
     check('뛰지 않으면 침대에 막힘', (await page.evaluate(() => window.__room.player.feet)) === 0 && (await pose(page)).z > bed.z1 + 0.15);
   }
 
+  // 앉기: 의자 옆에서 좌판을 누르면 앉고, 둘러보면 의자가 함께 돌고, 스페이스로 일어나요.
+  {
+    const ch = layout.FURNITURE.chair;
+    await setPose(page, { x: ch.x - 0.55, z: ch.z, yaw: -Math.PI / 2, pitch: -1.15 });
+    await frames(page, 3);
+    await page.keyboard.press('KeyE');
+    const eyeY = ch.seatH + ch.seatedEye;
+    const sat = await until(page, (y) => window.__room.player.resting === 'sit' && Math.abs(window.__room.camera.position.y - y) < 0.03, eyeY, 8000);
+    check('의자를 눌러 앉음', sat, `눈높이 ${(await pose(page)).y.toFixed(2)}`);
+    const chairYaw = () => page.evaluate((n) => window.__room.scene.getObjectByName(n).rotation.y, ch.name);
+    const before = await chairYaw();
+    await page.evaluate(() => window.__room.player.lookBy(-700, 0)); // 왼쪽으로 크게 돌아봐요
+    const turned = await until(page, (a) => {
+      const g = window.__room.scene.getObjectByName(a.n);
+      const d = Math.atan2(Math.sin(g.rotation.y - window.__room.player.getPose().yaw), Math.cos(g.rotation.y - window.__room.player.getPose().yaw));
+      return Math.abs(d) < 0.05 && Math.abs(g.rotation.y - a.b) > 1;
+    }, { n: ch.name, b: before }, 8000);
+    check('앉아서 돌아보면 의자가 함께 돎', turned, `의자 ${before.toFixed(2)} → ${(await chairYaw()).toFixed(2)}`);
+    await page.keyboard.press('Space');
+    const stood = await until(page, () => window.__room.player.resting === null && window.__room.camera.position.y > 1.55, null, 8000);
+    const p = await pose(page);
+    check('스페이스로 의자에서 일어남', stood && Math.hypot(p.x - ch.x, p.z - ch.z) > 0.5, `의자에서 ${Math.hypot(p.x - ch.x, p.z - ch.z).toFixed(2)} m`);
+  }
+
+  // 눕기: 침대 옆에서 침대를 누르면 눕고, 오른쪽·왼쪽 키로 돌아눕고, W로 일어나 침대 옆에 서요.
+  {
+    const bed = layout.FURNITURE.bed;
+    await setPose(page, { x: bed.x0 + 1.0, z: bed.z1 + 0.4, yaw: 0, pitch: -1.1 });
+    await frames(page, 3);
+    await page.keyboard.press('KeyE');
+    const lay = await until(page, (y) => window.__room.player.resting === 'lie' && Math.abs(window.__room.camera.position.y - y) < 0.03, bed.lyingEye, 8000);
+    check('침대를 눌러 누움', lay, `눈높이 ${(await pose(page)).y.toFixed(2)}`);
+    // 바로 누우면 천장 쪽을 봐요(카메라 앞이 위를 향함).
+    const lookUp = await page.evaluate(() => { const v = window.__room.camera.getWorldDirection(new window.__room.camera.position.constructor()); return v.y; });
+    check('바로 누우면 위를 봄', lookUp > 0.7, `앞 방향 y ${lookUp.toFixed(2)}`);
+    await page.keyboard.press('KeyD');
+    const right = await until(page, () => window.__room.player.lyingSide === 1 && window.__room.camera.getWorldDirection(new window.__room.camera.position.constructor()).z > 0.6, null, 8000);
+    check('오른쪽으로 돌아누우면 방 쪽(남쪽)을 봄', right);
+    await page.keyboard.press('KeyA');
+    await page.keyboard.press('KeyA');
+    const left = await until(page, () => window.__room.player.lyingSide === -1 && window.__room.camera.getWorldDirection(new window.__room.camera.position.constructor()).z < -0.6, null, 8000);
+    check('왼쪽으로 돌아누우면 벽 쪽(북쪽)을 봄', left);
+    await page.keyboard.press('KeyW');
+    const up = await until(page, (z1) => window.__room.player.resting === null && window.__room.player.feet === 0 && window.__room.player.getPose().z > z1 && window.__room.camera.position.y > 1.55, bed.z1, 8000);
+    check('W로 일어나 침대 옆에 섬', up);
+  }
+
   await setPose(page, { x: 1.0, z: 0.5, yaw: 0, pitch: -0.2 });
   await frames(page, 3);
   await page.keyboard.press('KeyE');

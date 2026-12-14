@@ -1,5 +1,5 @@
 // 침대: 낮은 흰 틀, 매트리스, 이불, 베개. 머리맡은 layout의 head 쪽이에요.
-import { BoxGeometry, Group, Mesh } from 'three';
+import { BoxGeometry, Group, Mesh, Vector3 } from 'three';
 import { box } from '../world/util.js';
 
 export function create(ctx) {
@@ -27,6 +27,23 @@ export function create(ctx) {
   pillow.castShadow = pillow.receiveShadow = true;
   pillow.userData.static = true;
   g.add(pillow);
+
+  // 눕기: 침대를 누르면 머리를 베개에 대고 바로 누워요. 몸의 움직임은 6단계에서 만들어요.
+  ctx.interact.add(g, {
+    id: 'bed',
+    label: () => (ctx.player?.resting ? null : '침대에 눕기'),
+    onUse: () => {
+      if (ctx.player?.resting) return;
+      const zc = (b.z0 + b.z1) / 2, side = b.z1 + b.standOff;
+      ctx.player.lie({
+        x: X(b.headAt), z: zc, eyeY: b.lyingEye,
+        head: new Vector3(flip ? 1 : -1, 0, 0),
+        // 일어나면 침대 옆(방 쪽)에 서서 방을 봐요.
+        standAt: () => [X(0.7), X(1.2), X(0.3), X(1.7)].map((x) => ({ x, z: side })).concat([{ x: flip ? b.x0 - b.standOff : b.x1 + b.standOff, z: zc }]),
+        standYaw: Math.PI,
+      });
+    },
+  });
   return { object3d: g };
 }
 

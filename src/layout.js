@@ -216,6 +216,8 @@ export const FURNITURE = {
     yawDeg: 12, // 책상 정면에서 살짝 틀어 둔 각도
     radius: 0.3,
     seatH: 0.46,
+    seatedEye: 0.72, // 앉았을 때 좌판에서 눈까지(m)
+    standOff: 0.62, // 일어나면 의자 가운데에서 이만큼 떨어져 서요
   },
   wardrobe: {
     name: '옷장', room: 'bed',
@@ -244,6 +246,9 @@ export const FURNITURE = {
     x0: B.x0, x1: B.x0 + 2.0, z0: 0, z1: 1.0,
     h: 0.5,
     head: 'west',
+    headAt: 0.32, // 누우면 머리(눈)가 오는 자리: 머리맡 끝에서 잰 거리(m)
+    lyingEye: 0.68, // 누웠을 때 눈높이(베개 위)
+    standOff: 0.35, // 일어나면 침대 옆에서 이만큼 떨어져 서요
   },
 };
 

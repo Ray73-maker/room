@@ -33,6 +33,37 @@ export function create(ctx) {
     w.castShadow = true;
     arm.add(w);
   }
+  // 앉기: 좌판을 누르면 앉고, 앉아서 둘러보면 의자가 함께 돌아요(360도). 몸의 움직임은 6단계에서 만들어요.
+  const seat = { x: c.x, z: c.z, eyeY: c.seatH + c.seatedEye };
+  let shadowWait = 0;
+  ctx.interact.add(g, {
+    id: 'chair',
+    label: () => (ctx.player?.resting ? null : '의자에 앉기'),
+    onUse: () => {
+      if (ctx.player?.resting) return;
+      ctx.player.sit({
+        ...seat,
+        onYaw(yaw, dt) {
+          // 의자가 보는 쪽(앉은 사람 정면)을 따라 부드럽게 돌아요.
+          let diff = yaw - g.rotation.y;
+          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
+          if (Math.abs(diff) < 1e-4) return;
+          g.rotation.y += diff * (1 - Math.exp(-dt * 10));
+          shadowWait -= dt;
+          if (shadowWait <= 0) { shadowWait = 0.1; ctx.invalidate('shadows'); }
+        },
+        // 일어나면 보던 쪽으로 한 걸음 나서요. 막혀 있으면 둘레를 돌며 빈 곳을 찾아요.
+        standAt(yaw) {
+          const out = [];
+          for (const k of [0, 1, -1, 2, -2, 3, -3, 4]) {
+            const a = yaw + (k * Math.PI) / 4;
+            out.push({ x: c.x - Math.sin(a) * c.standOff, z: c.z - Math.cos(a) * c.standOff });
+          }
+          return out;
+        },
+      });
+    },
+  });
   return { object3d: g };
 }
 

@@ -3,6 +3,10 @@
 //   터치: 왼쪽 아래에 늘 보이는 이동 막대를 끌면 걷고, 그 밖의 화면을 끌면 둘러보고, 톡 누르면 물건을 써요.
 //         달리기는 오른쪽 아래의 달리기 버튼으로 켜고 꺼요. 걷는 중인지 달리는 중인지는 이동 막대 아래 글에 나와요.
 //         걷기와 둘러보기가 헷갈리지 않도록, 걷기는 이동 막대에서만 시작돼요.
+//   앉기·눕기: 의자를 누르면 앉고(둘러보면 의자가 함께 돌아요), 침대를 누르면 누워요. 누워서는 A·D(←·→)나
+//         화면 아래 버튼으로 돌아눕고, W·스페이스·「일어나기」로 일어나요. 앉아서는 걸으려 하면 일어나요.
+//         지금은 눈의 자리만 옮겨요. 몸의 움직임은 6단계(캐릭터)에서 만들어요(사용자 결정 22번).
+import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { isTouchDevice } from '../ui/hud.js';
 
 const CROUCH_EYE = 0.95;
@@ -18,6 +22,9 @@ const TAP_MOVE = 12; // 톡 누르기로 보는 손가락 흔들림(px)
 const TAP_MS = 450; // 톡 누르기로 보는 시간(ms). 마우스와 같아요.
 
 const POSE_KEY = 'room-pose';
+const EASE_SEC = 0.75; // 앉고 눕고 일어나는 데 걸리는 시간(초)
+const LIE_YAW = 1.25; // 누워서 고개를 좌우로 돌리는 한계(라디안)
+const LIE_PITCH_UP = 0.7, LIE_PITCH_DOWN = 1.25; // 누워서 머리 쪽·발 쪽으로 보는 한계
 const MIN_HFOV = 64; // 세로 화면에서도 이만큼(도)은 옆으로 보이게 해요
 
 /** 이 기기에 적어 둔 마지막 자리. 없거나 읽을 수 없으면 null이에요. */
@@ -79,12 +86,114 @@ export function createPlayer(ctx) {
   const touchUi = touchDevice && ctx.params.hud !== false;
   const home = { x: 0, y: 0 }; // 이동 막대의 가운데(화면 좌표)
 
-  function apply() {
-    const top = ctx.layout.CEILING_H - 0.12;
-    ctx.camera.position.set(pose.x, Math.min(feet + eye, top), pose.z);
-    ctx.camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+  // ── 앉기와 눕기
+  // rest: null(서 있음) | { kind: 'sit', x, z, eyeY, onYaw, standAt, before }
+  //                     | { kind: 'lie', x, z, eyeY, head, side, body, headYaw, headPitch, standAt, standYaw, before }
+  let rest = null;
+  let ease = null; // 자세를 바꾸는 동안: 바꾸기 시작할 때의 카메라 { pos, quat, t }
+  const tmpE = new Euler(0, 0, 0, 'YXZ'), tmpQ = new Quaternion(), tmpQ2 = new Quaternion(), tmpM = new Matrix4();
+  const vUp = new Vector3(0, 1, 0), vF = new Vector3(), vR = new Vector3(), vB = new Vector3();
+
+  /** 누운 몸의 방향. side: 0 바로 누움(얼굴이 위), -1 왼쪽으로 돌아누움, 1 오른쪽으로 돌아누움 */
+  function lyingBody(head, side, out) {
+    // 바로 누우면 얼굴은 위, 머리끝은 머리맡 쪽이에요. 돌아누우면 얼굴이 그쪽 손 방향을 봐요.
+    vR.crossVectors(vUp, head); // 바로 누웠을 때의 오른손 쪽
+    if (side === 0) vF.copy(vUp);
+    else vF.copy(vR).multiplyScalar(side);
+    vR.crossVectors(vF, head);
+    vB.copy(vF).negate();
+    return out.setFromRotationMatrix(tmpM.makeBasis(vR, head, vB));
+  }
+
+  function apply(dt = 0) {
+    const pos = ctx.camera.position, quat = ctx.camera.quaternion;
+    if (!rest) {
+      const top = ctx.layout.CEILING_H - 0.12;
+      pos.set(pose.x, Math.min(feet + eye, top), pose.z);
+      quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, 0, 'YXZ'));
+    } else if (rest.kind === 'sit') {
+      pos.set(rest.x, rest.eyeY, rest.z);
+      quat.setFromEuler(tmpE.set(pose.pitch, pose.yaw, 0, 'YXZ'));
+    } else {
+      // 돌아누우면 머리가 베개에서 조금 높아져요.
+      const turned = 1 - Math.abs(rest.body.dot(lyingBody(rest.head, 0, tmpQ2)));
+      pos.set(rest.x, rest.eyeY + Math.min(1, turned * 3) * 0.07, rest.z);
+      quat.copy(rest.body).multiply(tmpQ.setFromEuler(tmpE.set(rest.headPitch, rest.headYaw, 0, 'YXZ')));
+    }
+    if (ease) {
+      ease.t = Math.min(1, ease.t + dt / EASE_SEC);
+      const k = ease.t * ease.t * (3 - 2 * ease.t);
+      pos.lerpVectors(ease.pos, pos, k);
+      tmpQ.copy(quat);
+      quat.copy(ease.quat).slerp(tmpQ, k);
+      if (ease.t >= 1) ease = null;
+    }
   }
   apply();
+
+  /** 지금 카메라 자리에서 다음 자세로 부드럽게 옮겨 가요. */
+  function startEase() {
+    ease = { pos: ctx.camera.position.clone(), quat: ctx.camera.quaternion.clone(), t: 0 };
+  }
+
+  function refreshRest() {
+    const list = !rest ? null : rest.kind === 'sit'
+      ? [{ text: '일어나기', onPress: standUp }]
+      : [
+        { text: '◀ 돌아눕기', label: '왼쪽으로 돌아눕기', onPress: () => roll(-1), disabled: rest.side < 0 },
+        { text: '돌아눕기 ▶', label: '오른쪽으로 돌아눕기', onPress: () => roll(1), disabled: rest.side > 0 },
+        { text: '일어나기', onPress: standUp },
+      ];
+    ctx.hud.setActions?.(list, 'rest');
+    if (moveLabel) moveLabel.textContent = !rest ? (crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기') : rest.kind === 'sit' ? '앉음' : '누움';
+  }
+
+  function beginRest(next) {
+    if (!active()) return;
+    startEase();
+    keys.clear();
+    stick = null;
+    vel.x = vel.z = 0;
+    crouching = false;
+    runOn = false;
+    rest = { ...next, before: { x: pose.x, z: pose.z } };
+    refreshButtons();
+    refreshRest();
+  }
+
+  function standUp() {
+    if (!rest) return;
+    const r = rest;
+    const spots = r.standAt ? r.standAt(pose.yaw) : [];
+    const spot = spots.find((c) => ctx.collision.isFree(c.x, c.z, P.radius)) || r.before;
+    startEase();
+    pose.x = spot.x;
+    pose.z = spot.z;
+    if (r.kind === 'lie') {
+      pose.yaw = Number.isFinite(r.standYaw) ? r.standYaw : pose.yaw;
+      pose.pitch = -0.08;
+    }
+    feet = ground = ctx.collision.groundAt(pose.x, pose.z, 0);
+    feetV = 0;
+    vel.x = vel.z = 0;
+    eye = P.eyeHeight;
+    rest = null;
+    keys.clear();
+    stick = null;
+    refreshRest();
+    drawStick();
+  }
+
+  /** 누운 채 좌우로 돌아눕기(dir: -1 왼쪽, 1 오른쪽) */
+  function roll(dir) {
+    if (rest?.kind !== 'lie') return;
+    const side = Math.max(-1, Math.min(1, rest.side + dir));
+    if (side === rest.side) return;
+    rest.side = side;
+    rest.headYaw *= 0.3;
+    rest.headPitch = side === 0 ? -0.3 : 0;
+    refreshRest();
+  }
 
   const api = {
     enabled: true,
@@ -96,7 +205,22 @@ export function createPlayer(ctx) {
     update,
     get stickHome() { return touchUi ? { ...home } : null; },
     getPose: () => ({ ...pose }),
+    /** 앉거나 누워 있으면 'sit' 또는 'lie', 서 있으면 null */
+    get resting() { return rest ? rest.kind : null; },
+    /** 누운 방향: 0 바로 누움, -1 왼쪽, 1 오른쪽 */
+    get lyingSide() { return rest?.kind === 'lie' ? rest.side : null; },
+    /** 의자에 앉아요. { x, z, eyeY, onYaw(yaw, dt), standAt(yaw) → [{x, z}] } */
+    sit(seat) { beginRest({ kind: 'sit', ...seat }); },
+    /** 침대에 누워요. { x, z, eyeY, head: 머리맡 쪽 방향(Vector3), standAt() → [{x, z}], standYaw } */
+    lie(bed) {
+      beginRest({ kind: 'lie', ...bed, side: 0, headYaw: 0, headPitch: -0.3, body: lyingBody(bed.head, 0, new Quaternion()) });
+    },
+    standUp,
+    roll,
+    /** 마우스로 끈 것처럼 둘러봐요(픽셀). 시험에서 써요. */
+    lookBy(dx, dy) { if (active()) look(dx, dy, LOOK_MOUSE); },
     setPose(next) {
+      if (rest) { rest = null; ease = null; refreshRest(); }
       Object.assign(pose, next);
       vel.x = vel.z = 0;
       feet = ground = ctx.collision.groundAt(pose.x, pose.z, Number.isFinite(next.feet) ? next.feet : 0);
@@ -104,8 +228,8 @@ export function createPlayer(ctx) {
       apply();
     },
     jump,
-    setCrouch(on) { crouching = !!on; if (crouching) runOn = false; refreshButtons(); },
-    setRun(on) { runOn = !!on; if (runOn) crouching = false; refreshButtons(); },
+    setCrouch(on) { if (rest) return; crouching = !!on; if (crouching) runOn = false; refreshButtons(); },
+    setRun(on) { if (rest) return; runOn = !!on; if (runOn) crouching = false; refreshButtons(); },
   };
 
   const active = () => api.enabled && !ctx.params.capture;
@@ -113,11 +237,17 @@ export function createPlayer(ctx) {
   const grab = (id) => { try { canvas.setPointerCapture(id); } catch { /* 괜찮아요 */ } };
 
   function look(dx, dy, scale) {
+    if (rest?.kind === 'lie') {
+      rest.headYaw = Math.max(-LIE_YAW, Math.min(LIE_YAW, rest.headYaw - dx * scale));
+      rest.headPitch = Math.max(-LIE_PITCH_DOWN, Math.min(LIE_PITCH_UP, rest.headPitch - dy * scale));
+      return;
+    }
     pose.yaw -= dx * scale;
     pose.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pose.pitch - dy * scale));
   }
 
   function jump() {
+    if (rest) { standUp(); return; }
     if (!active() || !onGround()) return;
     if (crouching) { crouching = false; refreshButtons(); return; }
     feetV = Math.sqrt(2 * GRAVITY * JUMP_HEIGHT);
@@ -149,6 +279,7 @@ export function createPlayer(ctx) {
 
   function update(dt) {
     if (!active()) { apply(); return; }
+    if (rest) { updateRest(dt); return; }
     const { f, r } = wish();
     const speed = crouching ? P.crouchSpeed : isRunning() ? P.runSpeed : P.walkSpeed;
     const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
@@ -180,7 +311,7 @@ export function createPlayer(ctx) {
     }
     const targetEye = crouching ? CROUCH_EYE : P.eyeHeight;
     eye += (targetEye - eye) * (1 - Math.exp(-dt * 9));
-    apply();
+    apply(dt);
 
     // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
     // 아이패드를 세로로 들면 가로 시야가 좁아져 답답해서, 가로 시야가 MIN_HFOV보다 좁아지지 않게 세로 시야를 넓혀요.
@@ -192,16 +323,7 @@ export function createPlayer(ctx) {
       ctx.camera.updateProjectionMatrix();
     }
 
-    // 화면 가운데에 손이 닿는 물건이 있으면 이름표('불 켜기' 같은)를 띄워요. 터치 화면에서도 띄워서,
-    // 손이 닿는 거리 안에 들어왔는지 알 수 있게 해요(사용자 요청, 2026-12-13).
-    hoverTimer -= dt;
-    if ((locked || touchUi) && hoverTimer <= 0) {
-      hoverTimer = locked ? 0.12 : 0.2;
-      const label = ctx.interact.hoverCenter();
-      ctx.hud.setPrompt(label);
-      // 터치 화면에서는 이름표가 뜰 때만 가운데 점을 보여서, 어디를 누르면 되는지 알게 해요.
-      if (!locked) ctx.hud.setCrosshair(!!label);
-    }
+    updateHover(dt);
 
     saveTimer -= dt;
     if (saveTimer <= 0 && !ctx.params.capture) {
@@ -211,6 +333,35 @@ export function createPlayer(ctx) {
         savedText = text;
         try { localStorage.setItem(POSE_KEY, text); } catch { /* 저장할 수 없으면 그냥 넘어가요 */ }
       }
+    }
+  }
+
+  /** 앉거나 누워 있는 동안: 걷지 않고, 둘러보기만 해요. 앉아서 걸으려 하면 일어나요. */
+  function updateRest(dt) {
+    const { f, r } = wish();
+    if (rest.kind === 'sit') {
+      if (Math.hypot(f, r) > 0.5) { standUp(); apply(dt); return; }
+      rest.onYaw?.(pose.yaw, dt);
+    } else {
+      // 이동 막대를 앞으로 밀면 일어나요(돌아눕기는 화면 아래 버튼으로 해요).
+      if (stick && f > 0.6) { standUp(); apply(dt); return; }
+      lyingBody(rest.head, rest.side, tmpQ2);
+      rest.body.slerp(tmpQ2, 1 - Math.exp(-dt * 5));
+    }
+    apply(dt);
+    updateHover(dt);
+  }
+
+  // 화면 가운데에 손이 닿는 물건이 있으면 이름표('불 켜기' 같은)를 띄워요. 터치 화면에서도 띄워서,
+  // 손이 닿는 거리 안에 들어왔는지 알 수 있게 해요(사용자 요청, 2026-12-13).
+  function updateHover(dt) {
+    hoverTimer -= dt;
+    if ((locked || touchUi) && hoverTimer <= 0) {
+      hoverTimer = locked ? 0.12 : 0.2;
+      const label = ctx.interact.hoverCenter();
+      ctx.hud.setPrompt(label);
+      // 터치 화면에서는 이름표가 뜰 때만 가운데 점을 보여서, 어디를 누르면 되는지 알게 해요.
+      if (!locked) ctx.hud.setCrosshair(!!label);
     }
   }
 
@@ -311,6 +462,15 @@ export function createPlayer(ctx) {
   const MOVE_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ShiftLeft', 'ShiftRight']);
   window.addEventListener('keydown', (e) => {
     if (!active() || e.metaKey || e.ctrlKey || e.altKey) return;
+    // 누워 있을 때: 왼쪽·오른쪽 키로 돌아눕고, 앞 키로 일어나요.
+    if (rest?.kind === 'lie' && MOVE_KEYS.has(e.code)) {
+      e.preventDefault();
+      if (e.repeat) return;
+      if (e.code === 'KeyA' || e.code === 'ArrowLeft') roll(-1);
+      else if (e.code === 'KeyD' || e.code === 'ArrowRight') roll(1);
+      else if (e.code === 'KeyW' || e.code === 'ArrowUp') standUp();
+      return;
+    }
     if (MOVE_KEYS.has(e.code)) { keys.add(e.code); ctx.hud.noteInput(); e.preventDefault(); return; }
     if (e.repeat) return;
     if (e.code === 'KeyC') { api.setCrouch(!crouching); e.preventDefault(); }

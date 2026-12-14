@@ -85,6 +85,7 @@ export function createHud(ctx) {
   // 손에 든 물건의 버튼(책 펴기, 필기, 쪽 넘기기 등). setActions로 바꿔요.
   const actions = el(doc, 'room-hud-actions', bottom);
   let actionsKey = '';
+  const actionGroups = new Map(); // 버튼을 내는 쪽마다 따로 둬요(손에 든 책, 앉기·눕기). 늘 같은 순서로 이어 붙여요.
   const toastEl = el(doc, 'room-hud-toast room-hud-pill', bottom);
   toastEl.setAttribute('role', 'status');
   toastEl.setAttribute('aria-live', 'polite');
@@ -127,9 +128,12 @@ export function createHud(ctx) {
     /**
      * 아래 가운데에 버튼 줄을 띄워요. null이면 숨겨요.
      * list: [{ text, label, onPress, active, disabled, dot }]  dot은 글 앞의 작은 색 점(펜 색)이에요.
+     * group: 버튼을 내는 쪽의 이름. 여러 쪽이 함께 띄우면 이어서 보여요.
      */
-    setActions(list) {
-      const items = Array.isArray(list) ? list : [];
+    setActions(list, group = 'default') {
+      if (Array.isArray(list) && list.length) actionGroups.set(group, list);
+      else actionGroups.delete(group);
+      const items = [...actionGroups.values()].flat();
       const key = JSON.stringify(items.map((a) => [a.text, a.label, a.dot, !!a.active, !!a.disabled]));
       if (key === actionsKey) {
         items.forEach((a, i) => { if (actions.children[i]) actions.children[i]._press = a.onPress; });
