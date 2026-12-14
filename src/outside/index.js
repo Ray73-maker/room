@@ -41,7 +41,7 @@ export function create(ctx) {
   const grid = polarGrid(O.rings, O.segments, 6, O.radius);
   const count = grid.xs.length;
   const pos = new Float32Array(count * 3);
-  const info = new Float32Array(count * 5); // 물, 모래, 바위, 숲 무늬, 소나무 비율
+  const info = new Float32Array(count * 6); // 물, 물가 들판, 바위, 숲 무늬, 소나무 비율, 모래톱
   const flow = new Float32Array(count * 2); // 물살(초속 m)
   const shading = createOutsideShading(O.hazeDistance);
   for (let i = 0; i < count; i++) {
@@ -51,13 +51,14 @@ export function create(ctx) {
     pos[i * 3] = x;
     pos[i * 3 + 1] = groundY + (s.surface - siteH) - curvatureDrop(d);
     pos[i * 3 + 2] = z;
-    info[i * 5] = Math.max(-5, Math.min(5, s.depth));
-    info[i * 5 + 1] = s.sand;
-    info[i * 5 + 2] = s.rock;
+    info[i * 6] = Math.max(-5, Math.min(5, s.depth));
+    info[i * 6 + 1] = s.sand;
+    info[i * 6 + 2] = s.rock;
+    info[i * 6 + 5] = s.beach || 0;
     flow[i * 2] = s.flowX || 0;
     flow[i * 2 + 1] = s.flowZ || 0;
-    info[i * 5 + 3] = fbm(x / 160, z / 160, 3);
-    info[i * 5 + 4] = fbm(x / 260 + 31, z / 260, 3) * 0.7 + fbm(x / 900, z / 900 + 7, 2) * 0.3; // 나무 놓는 쪽과 같은 소나무 무리
+    info[i * 6 + 3] = fbm(x / 160, z / 160, 3);
+    info[i * 6 + 4] = fbm(x / 260 + 31, z / 260, 3) * 0.7 + fbm(x / 900, z / 900 + 7, 2) * 0.3; // 나무 놓는 쪽과 같은 소나무 무리
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(pos, 3));
@@ -70,16 +71,17 @@ export function create(ctx) {
   const surf = new Float32Array(count * 3);
   const forestA = new Float32Array(count), pineA = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const sand = info[i * 5 + 1], rock = info[i * 5 + 2], mottle = info[i * 5 + 3], pineK = info[i * 5 + 4];
+    const sand = info[i * 6 + 1], rock = info[i * 6 + 2], mottle = info[i * 6 + 3], pineK = info[i * 6 + 4], beach = info[i * 6 + 5];
     const y = pos[i * 3 + 1] - groundY + siteH + curvatureDrop(Math.hypot(pos[i * 3], pos[i * 3 + 2])); // 해발
     const slope = 1 - normals[i * 3 + 1];
     // 높거나 비탈진 곳은 숲, 낮고 평평한 곳은 풀밭이에요.
     const forest = Math.min(1, Math.max(0, (y - 18) / 25 + slope * 6 + (mottle - 0.5) * 0.8)) * (1 - sand * 0.9);
     forestA[i] = forest;
     pineA[i] = Math.min(1, Math.max(0, (pineK - 0.4) * 4 + 0.3 + slope * 1.5));
-    surf[i * 3] = info[i * 5];
+    surf[i * 3] = info[i * 6];
     surf[i * 3 + 1] = forest * (1 - rock);
-    surf[i * 3 + 2] = (1 - forest) * (1 - rock) * (1 - sand * 0.8);
+    // 풀결 무늬는 물가 들판(갈대·마른 풀)까지 그리고, 맨 모래톱에만 모래 무늬를 그려요.
+    surf[i * 3 + 2] = (1 - forest) * (1 - rock) * (1 - beach * 0.9);
   }
   geometry.setAttribute('aInfo', new BufferAttribute(surf, 3));
   geometry.setAttribute('aFlow', new BufferAttribute(flow, 2));
@@ -106,13 +108,13 @@ export function create(ctx) {
   const c = new Color(), t = new Color();
   function paint(pal) {
     for (let i = 0; i < count; i++) {
-      const sand = info[i * 5 + 1], rock = info[i * 5 + 2], mottle = info[i * 5 + 3];
+      const sand = info[i * 6 + 1], rock = info[i * 6 + 2], mottle = info[i * 6 + 3], beach = info[i * 6 + 5];
       const forest = forestA[i];
       {
         t.copy(pal.decid).lerp(pal.pine, pineA[i]);
         c.copy(pal.grass).lerp(t, forest);
-        c.lerp(pal.reed, sand * 0.75);
-        c.lerp(pal.sand, sand * 0.35 * (1 - forest));
+        c.lerp(pal.reed, sand * 0.7);
+        c.lerp(pal.sand, beach * 0.85 * (1 - forest));
         c.lerp(pal.rock, rock);
         c.multiplyScalar(0.86 + 0.28 * mottle);
       }
@@ -149,7 +151,7 @@ export function create(ctx) {
   // ── 여의도 선착장(나무 잔교와 나룻배)
   let pier = null;
   try {
-    const mesh = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 5] };
+    const mesh = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6] };
     pier = createPier(ctx, { model, groundY, siteH, shading, mesh });
     if (pier) group.add(pier.object3d);
   } catch (e) {

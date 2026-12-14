@@ -191,7 +191,7 @@ export function createTerrainModel(O, site) {
 
   /**
    * 한 자리의 땅. h: 해발 높이(물 밑은 바닥), surface: 물낯까지 편 높이, depth: 물낯에서 잰 땅 높이(물 밑이면 음수), water: 물이면 1,
-   * sand: 모래톱·갈대밭 정도, rock: 바위 정도,
+   * sand: 물가 들판(갈대·마른 풀밭) 정도, beach: 물가 맨 모래톱 정도, rock: 바위 정도,
    * shore: 물가에서 떨어진 거리(m), level: 가까운 물의 높이.
    */
   function sample(x, z) {
@@ -207,7 +207,10 @@ export function createTerrainModel(O, site) {
     if (shore < 0) h = w.level - 2.5 + 2.5 * smooth(-25, 0, shore);
     else h = Math.min(h, bank);
     let water = shore < 0 ? 1 : 0;
+    // 물가 들판(갈대·마른 풀밭)과 그 앞의 맨 모래톱. 모래톱은 물가에서 수십 m 폭이고, 자리마다 폭이 달라요.
     let sand = smooth(160, 20, shore) * (1 - hillK);
+    const beachW = 22 + 45 * fbm(x / 700 + 3, z / 700 - 9, 2);
+    let beach = smooth(beachW, 6, shore) * (1 - hillK);
     let rock = mt.rock;
 
     const isl = islandAt(x, z);
@@ -220,6 +223,7 @@ export function createTerrainModel(O, site) {
         water = ih < w.level + 0.05 ? 1 : 0;
         // 섬 가장자리는 모래, 안쪽은 풀밭이에요.
         sand = Math.max(smooth(0.72, 0.98, isl.e), 0.12) * (1 - smooth(8, 25, hill.h));
+        beach = smooth(0.84, 1.0, isl.e) * (1 - smooth(8, 25, hill.h));
         rock = Math.max(rock, smooth(10, 30, hill.h) * 0.5);
       }
     }
@@ -235,7 +239,7 @@ export function createTerrainModel(O, site) {
     }
     const speed = water ? (w.han ? O.flowSpeed.han : O.flowSpeed.stream) * smooth(0.2, 2.2, w.level - h) : 0;
     // 물에 잠긴 정도(물가에서 부드럽게 이어져요)와 물이면 물낯 높이로 편 겉면 높이
-    return { h, surface: Math.max(h, w.level), depth: h - w.level, water, sand, rock, shore, level: w.level, flowX: fx * speed, flowZ: fz * speed };
+    return { h, surface: Math.max(h, w.level), depth: h - w.level, water, sand, beach, rock, shore, level: w.level, flowX: fx * speed, flowZ: fz * speed };
   }
 
   return { sample, mountains, islands, segs };

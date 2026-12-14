@@ -19,8 +19,14 @@ export const TREE_KINDS = {
   broad: { trunk: 3.0, radius: 0.27, depth: 3, kids: [3, 4], spread: 40, ratio: 0.72, up: 0.22, bend: 0.18, leaf: 2, leafSize: 1.9, twig: 1, twigSize: 2.4, bark: [0.33, 0.29, 0.25] },
   // 위로 퍼지는 부채꼴(느티나무 같은 나무)
   vase: { trunk: 2.4, radius: 0.3, depth: 3, kids: [3, 4], spread: 30, ratio: 0.74, up: 0.38, bend: 0.14, leaf: 2, leafSize: 1.8, twig: 1, twigSize: 2.3, bark: [0.36, 0.33, 0.29] },
-  // 소나무: 붉은 줄기가 굽고, 위쪽에만 가지가 나와 납작한 솔잎 뭉치를 달아요.
-  pine: { trunk: 6.5, radius: 0.23, pine: true, bark: [0.45, 0.27, 0.18] },
+  // 소나무(한국 소나무): 붉은 줄기가 S자로 굽고, 가운데 높이부터 층층이 뻗은 가지 끝에 구름 같은 솔잎 뭉치가 달려요.
+  pine: { trunk: 7.2, radius: 0.24, pine: true, bark: [0.45, 0.27, 0.18] },
+  // 오리나무: 곧은 줄기에 좁고 둥근 갓, 검은 회색 껍질
+  alder: { trunk: 3.6, radius: 0.24, depth: 3, kids: [3, 3], spread: 30, ratio: 0.66, up: 0.34, bend: 0.14, leaf: 2, leafSize: 1.6, twig: 1, twigSize: 2.0, bark: [0.3, 0.28, 0.26] },
+  // 단풍나무: 낮게 갈라져 옆으로 퍼지는 작은 나무, 매끈한 회색 껍질
+  maple: { trunk: 2.0, radius: 0.2, depth: 3, kids: [3, 4], spread: 44, ratio: 0.7, up: 0.2, bend: 0.2, leaf: 2, leafSize: 1.5, twig: 1, twigSize: 2.0, bark: [0.4, 0.38, 0.34] },
+  // 산벚나무: 옆으로 넓게 퍼진 갓, 붉은 갈색 껍질
+  cherry: { trunk: 2.6, radius: 0.25, depth: 3, kids: [3, 4], spread: 46, ratio: 0.72, up: 0.18, bend: 0.2, leaf: 2, leafSize: 1.7, twig: 1, twigSize: 2.2, bark: [0.36, 0.26, 0.24] },
   // 버드나무: 짧고 굵은 줄기에서 가지가 솟고, 끝에서 가는 가지가 길게 늘어져요.
   willow: { trunk: 2.6, radius: 0.34, depth: 3, kids: [3, 4], spread: 38, ratio: 0.7, up: 0.3, bend: 0.22, willow: true, bark: [0.34, 0.31, 0.26] },
 };
@@ -114,35 +120,60 @@ export function buildTree(kindName, seed) {
   }
 
   if (K.pine) {
-    // 소나무: 굽은 줄기, 위쪽 40%에서 옆으로 뻗는 가지와 솔잎 뭉치
-    const lean = new Vector3((r() - 0.5) * 0.35, 1, (r() - 0.5) * 0.35).normalize();
-    let p = new Vector3(0, -0.3, 0), d = lean.clone();
-    const n = 5;
+    // 한국 소나무: 줄기가 한쪽으로 기울었다가 다시 서는 S자로 굽어요. 아래는 검은 갈색, 위로 갈수록 붉어요.
+    const az0 = r() * Math.PI * 2;
+    const bend1 = new Vector3(Math.cos(az0), 0, Math.sin(az0));
+    const bend2 = new Vector3(Math.cos(az0 + 2.2 + r()), 0, Math.sin(az0 + 2.2 + r()));
+    let p = new Vector3(0, -0.3, 0), d = new Vector3(0, 1, 0).addScaledVector(bend1, 0.28 + r() * 0.2).normalize();
+    const n = 7;
+    const H = K.trunk + 1.2;
     for (let s = 0; s < n; s++) {
-      d.add(new Vector3((r() - 0.5) * 0.25, 0.15, (r() - 0.5) * 0.25)).normalize();
-      const q = p.clone().addScaledVector(d, (K.trunk + 1.5) / n);
-      tube(p, q, K.radius * (1 - 0.7 * s / n), K.radius * (1 - 0.7 * (s + 1) / n), 6, s < 2 ? 0.75 : 1.1);
-      if (s >= 2) {
-        const m = 2 + Math.floor(r() * 2);
+      const f = s / n;
+      d.addScaledVector(f < 0.45 ? bend1 : bend2, 0.09).add(new Vector3((r() - 0.5) * 0.12, 0.12, (r() - 0.5) * 0.12)).normalize();
+      const q = p.clone().addScaledVector(d, H / n);
+      const shade = 0.62 + 0.55 * f; // 위로 갈수록 붉고 밝은 껍질
+      tube(p, q, K.radius * (1 - 0.72 * f), K.radius * (1 - 0.72 * (s + 1) / n), s < 3 ? 7 : 5, shade);
+      // 가지: 줄기 높이 40%쯤부터 층층이. 아래 가지는 길고 조금 처지고, 위로 갈수록 짧고 위를 향해요.
+      if (s >= 3) {
+        const m = s === n - 1 ? 3 : 2 + Math.floor(r() * 2);
         for (let i = 0; i < m; i++) {
-          const az = r() * Math.PI * 2;
-          const bd = new Vector3(Math.cos(az), 0.25 + r() * 0.35, Math.sin(az)).normalize();
-          const len = (1.6 + r() * 1.8) * (1.15 - s / n * 0.4);
-          const end = q.clone().addScaledVector(bd, len);
-          tube(q, end, K.radius * 0.3, 0.03, 4, 1);
-          tips.push({ p: end, d: bd });
+          const az = (s * 2.39996 + i * ((Math.PI * 2) / m)) + (r() - 0.5) * 0.8;
+          const hi = (s - 3) / (n - 4); // 0(아래)~1(위)
+          const bd = new Vector3(Math.cos(az), -0.08 + hi * 0.55 + r() * 0.2, Math.sin(az)).normalize();
+          const len = (2.6 + r() * 1.2) * (1.05 - hi * 0.6);
+          const mid = q.clone().addScaledVector(bd, len * 0.6);
+          tube(q, mid, K.radius * 0.32 * (1 - hi * 0.3), K.radius * 0.18, 4, 0.9);
+          // 가지 끝은 두 갈래로 나뉘어 위로 살짝 휘어요.
+          for (let k = 0; k < 2; k++) {
+            const ka = az + (k ? 0.55 : -0.55) + (r() - 0.5) * 0.3;
+            const kd = new Vector3(Math.cos(ka), bd.y + 0.25 + r() * 0.15, Math.sin(ka)).normalize();
+            const end = mid.clone().addScaledVector(kd, len * (0.42 + r() * 0.15));
+            tube(mid, end, K.radius * 0.16, 0.03, 4, 0.95);
+            tips.push({ p: end, d: kd, w: 1.25 - hi * 0.35 });
+          }
         }
       }
       p = q;
     }
-    tips.push({ p: p.clone(), d: up.clone() });
+    // 꼭대기: 둥근 지붕처럼 모인 뭉치
+    for (let k = 0; k < 3; k++) {
+      const a = az0 + k * 2.1;
+      tips.push({ p: p.clone().add(new Vector3(Math.cos(a) * 0.7, 0.2 + r() * 0.3, Math.sin(a) * 0.7)), d: up.clone(), w: 0.85 });
+    }
     for (const t of tips) {
-      for (let k = 0; k < 3; k++) {
-        // 납작한 솔잎 뭉치: 거의 누운 판
-        const c = t.p.clone().add(new Vector3((r() - 0.5) * 1.1, (r() - 0.3) * 0.5, (r() - 0.5) * 1.1));
-        const ax = new Vector3(r() - 0.5, (r() - 0.5) * 0.3, r() - 0.5).normalize();
-        const ay = new Vector3(r() - 0.5, 0.35 + r() * 0.3, r() - 0.5).cross(ax).normalize();
-        card(c, 2.0 + r() * 0.8, 1.3 + r() * 0.5, ax, ay, 2, 2, 0.5);
+      // 구름 같은 솔잎 뭉치: 누운 판 두 장이 위아래로 겹치고, 비스듬한 판 두 장이 옆에서 보이는 두께를 만들어요.
+      const w = t.w || 1;
+      const c = t.p.clone().add(new Vector3(0, 0.25, 0));
+      for (let k = 0; k < 2; k++) {
+        const ax = new Vector3(r() - 0.5, (r() - 0.5) * 0.25, r() - 0.5).normalize();
+        const ay = new Vector3(r() - 0.5, 0.18 + r() * 0.2, r() - 0.5).cross(ax).normalize();
+        card(c.clone().add(new Vector3((r() - 0.5) * 0.5, k * 0.35, (r() - 0.5) * 0.5)), (1.7 + r() * 0.6) * w, (1.3 + r() * 0.4) * w, ax, ay, 2, 2, 0.5);
+      }
+      for (let k = 0; k < 2; k++) {
+        const az = r() * Math.PI;
+        const ax = new Vector3(Math.cos(az), 0, Math.sin(az));
+        const ay = new Vector3(-Math.sin(az) * 0.6, 0.8, Math.cos(az) * 0.6).normalize();
+        card(c.clone().add(new Vector3(0, 0.1, 0)), (1.4 + r() * 0.5) * w, (0.8 + r() * 0.3) * w, ax, ay, 2, 2, 0.5);
       }
     }
   } else {

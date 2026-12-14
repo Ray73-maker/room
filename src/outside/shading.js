@@ -216,6 +216,8 @@ const CARD_VERT = /* glsl */ `
 #include <common>
 uniform float uTime;
 attribute vec3 aCard; // x: 종류(0 잔가지, 1 잎, 2 솔잎, 3 버들가지), y: 판마다 정한 0~1 값, z: 흔들림 정도
+attribute vec4 aLeaf; // 그루마다: 잎 색(rgb), 잎이 달린 정도(a). 나무 갈래와 철에 따라 칠해요.
+varying vec4 vLeaf;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vWorld;
@@ -226,6 +228,7 @@ void main() {
   vUv = uv;
   vKind = aCard.x;
   vSeed = aCard.y;
+  vLeaf = aLeaf;
   vTint = vec3(1.0);
 #ifdef USE_INSTANCING_COLOR
   vTint = instanceColor;
@@ -249,11 +252,8 @@ const CARD_FRAG = /* glsl */ `
 #include <common>
 ${COMMON}
 uniform sampler2D uAtlas;
-uniform float uLeaf;
-uniform vec3 uLeafColor;
 uniform vec3 uTwigColor;
-uniform vec3 uPineColor;
-uniform vec3 uWillowColor;
+varying vec4 vLeaf;
 varying vec2 vUv;
 varying vec3 vN;
 varying vec3 vWorld;
@@ -262,7 +262,7 @@ varying float vKind;
 varying float vSeed;
 void main() {
   // 잎은 철에 따라 판째로 돋거나 떨어져요.
-  if (vKind > 0.5 && vKind < 1.5 && vSeed > uLeaf) discard;
+  if (vKind > 0.5 && vKind < 1.5 && vSeed > vLeaf.a) discard;
   vec4 t = texture2D(uAtlas, vUv);
   // 멀어지면 가는 가지가 흐릿하게 뭉개져요. 그때는 화면 점마다 기준을 흩뜨려서, 덮인 만큼만 성글게 보이게 해요
   // (한 덩어리로 꽉 차거나 통째로 사라지지 않아요).
@@ -271,7 +271,7 @@ void main() {
   if (t.a < thr) discard;
   // 그림의 빈 곳(검은색)이 섞여 어두워진 색을 되살려요.
   t.rgb = min(t.rgb / max(t.a, 0.05), vec3(1.0));
-  vec3 base = vKind < 0.5 ? uTwigColor : vKind < 1.5 ? uLeafColor : vKind < 2.5 ? uPineColor : uWillowColor;
+  vec3 base = vKind < 0.5 ? uTwigColor : vLeaf.rgb;
   vec3 n = normalize(vN);
   float d = dist;
   // 해를 등진 잎은 빛이 비쳐 조금 밝아요.
@@ -379,11 +379,7 @@ export function createOutsideShading(hazeDist) {
   const bark = make(BARK_VERT, BARK_FRAG, {}, { vertexColors: true });
   const card = make(CARD_VERT, CARD_FRAG, {
     uAtlas: { value: null },
-    uLeaf: { value: 0 },
-    uLeafColor: { value: new Color() },
     uTwigColor: { value: new Color() },
-    uPineColor: { value: new Color() },
-    uWillowColor: { value: new Color() },
   }, { side: DoubleSide });
   const sky = make(SKY_VERT, SKY_FRAG, {
     uCloud: { value: new Vector4() },
