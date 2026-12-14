@@ -54,7 +54,8 @@ const smooth = (e0, e1, x) => {
  * O는 layout.js의 OUTSIDE, site는 sun.js의 SITE예요.
  */
 export function createTerrainModel(O, site) {
-  const mountains = O.mountains.map(([name, lat, lon, h, r, island]) => ({ name, ...toLocal(site, lat, lon), h, r, island: !!island }));
+  const granite = new Set(O.graniteMountains || []);
+  const mountains = O.mountains.map(([name, lat, lon, h, r, island]) => ({ name, ...toLocal(site, lat, lon), h, r, island: !!island, granite: granite.has(name) }));
   const islands = O.islands.map(([name, lat, lon, a, b, deg, h]) => {
     const p = toLocal(site, lat, lon);
     const t = (deg * Math.PI) / 180;
@@ -127,7 +128,9 @@ export function createTerrainModel(O, site) {
       const add = (m.h - O.waterLevel - 6) * base * rough;
       sum += add;
       if (add > top) top = add;
-      if (m.h > 300) rock = Math.max(rock, smooth(0.45, 0.85, add / m.h) * smooth(0.25, 0.6, ridged(x / 250, z / 250)));
+      // 화강암 산은 능선과 꼭대기 언저리에 흰 바위가 넓게 드러나요.
+      if (m.granite) rock = Math.max(rock, smooth(0.4, 0.8, add / m.h) * smooth(0.42, 0.7, ridged(x / 180, z / 180) * 0.7 + fbm(x / 90, z / 90, 2) * 0.45));
+      else if (m.h > 300) rock = Math.max(rock, smooth(0.45, 0.85, add / m.h) * smooth(0.25, 0.6, ridged(x / 250, z / 250)));
     }
     // 산끼리 겹치는 곳이 지나치게 솟지 않게, 가장 높은 것에 나머지를 조금만 더해요.
     return { h: top + 0.15 * (sum - top), rock };

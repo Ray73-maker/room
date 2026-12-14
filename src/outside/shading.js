@@ -1,0 +1,292 @@
+// 창밖의 재질(땅·물·나무·하늘)이 함께 쓰는 빛 계산이에요. 방 안 빛 계산(반사광, 그림자)과 따로 가볍게 해요.
+// - 햇빛과 하늘빛은 src/lighting/basic.js가 매 프레임 채우는 ctx.sun과 하늘색(ctx.scene.background)을 따라요.
+// - 먼 곳은 하늘의 지평선 색으로 푸르스름하게 흐려져요(공기 원근).
+// - 질감은 그림 파일 없이 셰이더 안의 잡음으로 만들어요(풀결, 숲의 우듬지, 물결).
+import { Color, DoubleSide, ShaderMaterial, Vector3 } from 'three';
+
+const NOISE = /* glsl */ `
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash12(i), b = hash12(i + vec2(1.0, 0.0)), c = hash12(i + vec2(0.0, 1.0)), d = hash12(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}`;
+
+const COMMON = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uSun;
+uniform vec3 uAmb;
+uniform vec3 uHorizon;
+uniform vec3 uZenith;
+uniform float uHazeDist;
+uniform float uTime;
+${NOISE}
+vec3 lightAt(vec3 n) {
+  float ndl = max(dot(n, uSunDir), 0.0);
+  return (uAmb * (0.62 + 0.38 * n.y) + uSun * ndl) * RECIPROCAL_PI;
+}
+// 먼 곳일수록 지평선 하늘색으로 흐려져요.
+vec3 aerial(vec3 c, float d) {
+  float h = 1.0 - exp(-d / uHazeDist);
+  return mix(c, uHorizon * vec3(0.95, 0.98, 1.03), h * 0.96);
+}`;
+
+const TERRAIN_VERT = /* glsl */ `
+#include <common>
+attribute vec3 aInfo; // x: 물낯에서 잰 높이(물 밑이면 음수), y: 숲, z: 풀밭
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec3 vInfo;
+void main() {
+  vColor = color;
+  vN = normal;
+  vInfo = aInfo;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+const TERRAIN_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+uniform vec3 uWater;
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec3 vInfo;
+void main() {
+  vec3 n = normalize(vN);
+  float d = length(vWorld - cameraPosition);
+  vec2 p = vWorld.xz;
+  vec3 albedo = vColor;
+  // 풀밭: 가까이서는 풀결, 조금 멀리서는 얼룩덜룩한 잔디밭
+  float near = 1.0 - smoothstep(20.0, 140.0, d);
+  float mid = 1.0 - smoothstep(120.0, 2500.0, d);
+  float grass = vnoise(p * 3.1) * 0.55 + vnoise(p * 0.8 + 7.0) * 0.45;
+  albedo *= mix(1.0, 0.74 + 0.52 * grass, near * vInfo.z);
+  albedo *= mix(1.0, 0.84 + 0.32 * vnoise(p * 0.07 + 3.1), mid * vInfo.z);
+  // 숲: 나무 우듬지가 모인 울퉁불퉁한 결. 멀수록 굵은 무늬를 써서 먼 산도 빼곡한 숲으로 보여요.
+  float canopyNear = vnoise(p / 7.0) * 0.55 + vnoise(p / 23.0) * 0.45;
+  float canopyFar = vnoise(p / 45.0) * 0.5 + vnoise(p / 130.0) * 0.5;
+  float canopy = mix(canopyNear, canopyFar, smoothstep(800.0, 4000.0, d));
+  float forestK = vInfo.y * (1.0 - smoothstep(6000.0, 16000.0, d));
+  albedo *= mix(1.0, 0.5 + 0.85 * canopy, forestK);
+  // 숲 바닥은 우듬지 그늘이라 조금 어두워요.
+  albedo *= 1.0 - 0.18 * vInfo.y;
+  // 모래톱: 바람에 생긴 결과 얼룩
+  float sandK = (1.0 - vInfo.y) * (1.0 - vInfo.z) * (1.0 - smoothstep(300.0, 3000.0, d));
+  albedo *= mix(1.0, 0.86 + 0.22 * vnoise(p * vec2(0.9, 0.35)) + 0.08 * vnoise(p * 0.05), sandK);
+  vec3 c = albedo * lightAt(n);
+  // 물가 선은 화면 점마다 따져서 또렷해요. 물가 바로 위 모래는 젖어서 어두워요.
+  float edge = max(fwidth(vInfo.x), 1e-4);
+  float wet = 1.0 - smoothstep(-edge, edge, vInfo.x);
+  c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.35, vInfo.x)) * (1.0 - wet);
+  if (wet > 0.0) {
+    // 물결: 두 겹의 잔물결이 천천히 흘러요. 멀수록 잔잔해 보여요.
+    float fade = 1.0 - smoothstep(150.0, 2500.0, d);
+    vec2 q = p * 0.3 + uTime * vec2(0.05, 0.02);
+    vec2 q2 = p * 1.2 - uTime * vec2(0.03, 0.08);
+    float h0 = vnoise(q), hx = vnoise(q + vec2(0.35, 0.0)), hz = vnoise(q + vec2(0.0, 0.35));
+    float k0 = vnoise(q2), kx = vnoise(q2 + vec2(0.35, 0.0)), kz = vnoise(q2 + vec2(0.0, 0.35));
+    vec3 wn = normalize(vec3(-((hx - h0) + (kx - k0) * 0.5) * 1.1 * fade, 1.0, -((hz - h0) + (kz - k0) * 0.5) * 1.1 * fade));
+    vec3 V = normalize(cameraPosition - vWorld);
+    vec3 R = reflect(-V, wn);
+    R.y = abs(R.y);
+    float fres = 0.02 + 0.98 * pow(1.0 - max(dot(V, wn), 0.0), 5.0);
+    vec3 sky = mix(uHorizon, uZenith, clamp(R.y * 1.7, 0.0, 1.0));
+    vec3 deep = uWater * lightAt(vec3(0.0, 1.0, 0.0));
+    vec3 glint = uSun * pow(max(dot(R, uSunDir), 0.0), 350.0) * 0.5;
+    c = mix(c, mix(deep, sky, fres) + glint, wet);
+  }
+  gl_FragColor = vec4(aerial(c, d), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// 나무 줄기·가지(그리고 먼 나무 덩어리): 꼭짓점 색 × 그루마다 색
+const BARK_VERT = /* glsl */ `
+#include <common>
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vColor = color;
+  vec4 lp = vec4(position, 1.0);
+  vec3 n = normal;
+#ifdef USE_INSTANCING
+  lp = instanceMatrix * lp;
+  n = mat3(instanceMatrix) * n;
+#endif
+#ifdef USE_INSTANCING_COLOR
+  vColor *= instanceColor;
+#endif
+  vN = n;
+  vec4 wp = modelMatrix * lp;
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+const BARK_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  float d = length(vWorld - cameraPosition);
+  vec3 c = vColor * lightAt(normalize(vN));
+  gl_FragColor = vec4(aerial(c, d), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// 잎·잔가지·솔잎·버들가지 판: 그림 묶음(코드로 그림)에서 모양을 오려 내고, 철에 따라 색과 잎의 양이 바뀌어요.
+const CARD_VERT = /* glsl */ `
+#include <common>
+uniform float uTime;
+attribute vec3 aCard; // x: 종류(0 잔가지, 1 잎, 2 솔잎, 3 버들가지), y: 판마다 정한 0~1 값, z: 흔들림 정도
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec3 vTint;
+varying float vKind;
+varying float vSeed;
+void main() {
+  vUv = uv;
+  vKind = aCard.x;
+  vSeed = aCard.y;
+  vTint = vec3(1.0);
+#ifdef USE_INSTANCING_COLOR
+  vTint = instanceColor;
+#endif
+  vec4 lp = vec4(position, 1.0);
+  vec3 n = normal;
+#ifdef USE_INSTANCING
+  lp = instanceMatrix * lp;
+  n = mat3(instanceMatrix) * n;
+#endif
+  vec4 wp = modelMatrix * lp;
+  // 바람에 살랑여요.
+  float ph = wp.x * 0.21 + wp.z * 0.17;
+  wp.xz += vec2(sin(uTime * 1.3 + ph), cos(uTime * 1.1 + ph * 1.3)) * 0.05 * aCard.z;
+  vN = n;
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+
+const CARD_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+uniform sampler2D uAtlas;
+uniform float uLeaf;
+uniform vec3 uLeafColor;
+uniform vec3 uTwigColor;
+uniform vec3 uPineColor;
+uniform vec3 uWillowColor;
+varying vec2 vUv;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec3 vTint;
+varying float vKind;
+varying float vSeed;
+void main() {
+  // 잎은 철에 따라 판째로 돋거나 떨어져요.
+  if (vKind > 0.5 && vKind < 1.5 && vSeed > uLeaf) discard;
+  vec4 t = texture2D(uAtlas, vUv);
+  // 멀어지면 가는 가지가 흐릿하게 뭉개져요. 그때는 화면 점마다 기준을 흩뜨려서, 덮인 만큼만 성글게 보이게 해요
+  // (한 덩어리로 꽉 차거나 통째로 사라지지 않아요).
+  float dist = length(vWorld - cameraPosition);
+  float thr = mix(0.45, 0.12 + 0.76 * hash12(gl_FragCoord.xy), smoothstep(15.0, 160.0, dist));
+  if (t.a < thr) discard;
+  // 그림의 빈 곳(검은색)이 섞여 어두워진 색을 되살려요.
+  t.rgb = min(t.rgb / max(t.a, 0.05), vec3(1.0));
+  vec3 base = vKind < 0.5 ? uTwigColor : vKind < 1.5 ? uLeafColor : vKind < 2.5 ? uPineColor : uWillowColor;
+  vec3 n = normalize(vN);
+  float d = dist;
+  // 해를 등진 잎은 빛이 비쳐 조금 밝아요.
+  vec3 V = normalize(cameraPosition - vWorld);
+  float through = pow(max(dot(-V, uSunDir), 0.0), 4.0) * 0.35;
+  // 잎과 잔가지는 덩어리라서 해를 비스듬히 받는 쪽도 빛이 스며요(감싸는 빛).
+  float wrap = max(dot(n, uSunDir) * 0.6 + 0.4, 0.0);
+  vec3 L = (uAmb * 0.85 + uSun * (wrap * 0.8 + through)) * RECIPROCAL_PI;
+  vec3 c = base * t.rgb * vTint * L;
+  gl_FragColor = vec4(aerial(c, d), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+const SKY_VERT = /* glsl */ `
+varying vec3 vDir;
+void main() {
+  vDir = position;
+  vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  gl_Position = p.xyww; // 가장 먼 곳에 그려요
+}`;
+
+const SKY_FRAG = /* glsl */ `
+#include <common>
+uniform vec3 uHorizon;
+uniform vec3 uZenith;
+uniform vec3 uSunDir;
+uniform vec3 uSun;
+varying vec3 vDir;
+void main() {
+  vec3 d = normalize(vDir);
+  float up = clamp(d.y, 0.0, 1.0);
+  vec3 c = mix(uHorizon, uZenith, pow(up, 0.5));
+  // 해 둘레가 조금 밝아요.
+  c += uSun * 0.012 * pow(max(dot(d, uSunDir), 0.0), 6.0);
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/** 창밖 재질 모음. update(ctx, dt)로 해와 하늘을 맞춰요. */
+export function createOutsideShading(hazeDist) {
+  const u = {
+    uSunDir: { value: new Vector3(0, 1, 0) },
+    uSun: { value: new Color() },
+    uAmb: { value: new Color() },
+    uHorizon: { value: new Color() },
+    uZenith: { value: new Color() },
+    uHazeDist: { value: hazeDist },
+    uTime: { value: 0 },
+  };
+  const make = (vertexShader, fragmentShader, extra = {}, o = {}) =>
+    new ShaderMaterial({ uniforms: { ...u, ...extra }, vertexShader, fragmentShader, ...o });
+
+  const terrain = make(TERRAIN_VERT, TERRAIN_FRAG, { uWater: { value: new Color(0x4c5a60) } }, { vertexColors: true });
+  const bark = make(BARK_VERT, BARK_FRAG, {}, { vertexColors: true });
+  const card = make(CARD_VERT, CARD_FRAG, {
+    uAtlas: { value: null },
+    uLeaf: { value: 0 },
+    uLeafColor: { value: new Color() },
+    uTwigColor: { value: new Color() },
+    uPineColor: { value: new Color() },
+    uWillowColor: { value: new Color() },
+  }, { side: DoubleSide });
+  const sky = make(SKY_VERT, SKY_FRAG, {}, { depthWrite: false, side: 1 /* BackSide */ });
+
+  const ZENITH = new Color(0.55, 0.68, 0.95);
+  function update(ctx, dt) {
+    const s = ctx.sun;
+    u.uSunDir.value.copy(s.dir);
+    if (u.uSunDir.value.y < 0.02) u.uSunDir.value.y = 0.02;
+    u.uSunDir.value.normalize();
+    u.uSun.value.copy(s.color).multiplyScalar(s.illuminance);
+    const bg = ctx.scene.background;
+    if (bg && bg.isColor) {
+      u.uHorizon.value.copy(bg);
+      u.uZenith.value.copy(bg).multiply(ZENITH);
+      u.uAmb.value.copy(bg).multiplyScalar(3.0); // 하늘 전체에서 오는 빛(하늘 밝기 × π 어림)
+    }
+    u.uTime.value = (u.uTime.value + dt) % 3600;
+  }
+  return { terrain, bark, card, sky, uniforms: u, update };
+}

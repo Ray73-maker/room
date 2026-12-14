@@ -36,3 +36,20 @@ export function seasonPalette(doy) {
   for (const k of NAMES) out[k] = a[k].clone().lerp(b[k], t);
   return out;
 }
+
+/** 활엽수에 잎이 달린 정도(0~1): 4월 중순에 돋고 5월에 가득, 10월 말부터 떨어져 11월 말에 다 져요. */
+export function leafAmount(doy) {
+  const k = (a, b, x) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+  if (doy < 200) return k(100, 128, doy);
+  return 1 - k(295, 330, doy);
+}
+
+/** 버들가지 색: 겨울엔 노르스름한 가지, 이른 봄 연두, 여름 초록, 가을 노랑 */
+const WILLOW = [[15, '#8c8660'], [70, '#9c975e'], [100, '#a7bf5a'], [140, '#7fa046'], [260, '#7d9a44'], [300, '#b3a54a'], [335, '#8c8660']];
+export function willowColor(doy) {
+  let i = WILLOW.length - 1;
+  for (let k = 0; k < WILLOW.length; k++) if (WILLOW[k][0] <= doy) i = k;
+  const [d0, a] = WILLOW[i], [d1raw, b] = WILLOW[(i + 1) % WILLOW.length];
+  const d1 = d1raw <= d0 ? d1raw + 365 : d1raw, d = doy < d0 ? doy + 365 : doy;
+  return new Color(a).lerp(new Color(b), Math.min(1, Math.max(0, (d - d0) / (d1 - d0))));
+}

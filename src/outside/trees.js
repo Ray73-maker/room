@@ -1,11 +1,27 @@
-// 창밖의 가까운 나무예요(방에서 약 4 km 안). 언덕은 숲(활엽수와 소나무), 물가는 버드나무, 들판에는 드문드문 서 있어요.
-// 멀수록 성기게 놓는 대신 한 그루를 크게 그려서 숲의 결을 내요. 더 먼 숲은 땅 색으로만 그려요.
+// 창밖의 나무예요(방에서 약 4 km 안). 언덕은 숲(활엽수와 소나무), 물가는 버드나무, 들판에는 드문드문 서 있어요.
+// - 가까운 나무(NEAR_R 안): 줄기와 가지를 코드로 키운 모양(src/outside/treeKit.js)을 여러 그루가 함께 써요.
+//   철에 따라 잎이 돋고 물들고 떨어져요. 소나무는 늘 푸르고, 버드나무는 겨울에도 노르스름한 가지가 늘어져요.
+// - 먼 나무: 둥근 덩어리 하나로 그려요. 숲은 덩어리를 빈틈없이 붙여서 빼곡한 우듬지로 보여요(멀수록 덩어리 하나가 여러 그루 몫이에요).
+//   FOREST_R보다 먼 숲은 땅 색과 셰이더 무늬로만 그려요.
 import { BufferAttribute, Color, ConeGeometry, CylinderGeometry, Group, IcosahedronGeometry, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { curvatureDrop, fbm } from './terrain.js';
+import { buildTree, createLeafAtlas } from './treeKit.js';
+import { leafAmount, willowColor } from './season.js';
 
-const MAX_R = 4000;
+const MAX_R = 4000; // 들판·물가 나무를 놓는 거리
+const FOREST_R = 6500; // 숲 나무를 놓는 거리
 const MIN_R = 45;
+// 후보 자리 간격: 숲은 촘촘히(멀수록 넓게), 들판의 외딴 나무는 예전처럼 성기게
+const stepAt = (r) => Math.max(4.5, r * 0.012);
+const sparseStepAt = (r) => Math.max(7, r * 0.03);
+const NEAR_R = 520;
+// 가까운 나무의 생김새 갈래: [treeKit 종류, 씨앗]
+const VARIANTS = {
+  decid: [['broad', 1], ['broad', 2], ['vase', 3]],
+  pine: [['pine', 1], ['pine', 2]],
+  willow: [['willow', 1], ['willow', 2]],
+};
 
 function rand(i, k) {
   let n = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(k + 17, 0xc2b2ae35);
@@ -19,9 +35,9 @@ function white(g) {
   return g;
 }
 
-/** 울퉁불퉁한 둥근 잎 덩어리(반지름 1, 가운데가 원점) */
-function crownGeometry() {
-  const g = new IcosahedronGeometry(1, 1);
+/** 울퉁불퉁한 둥근 잎 덩어리(반지름 1, 가운데가 원점). detail 0은 면 20개, 1은 면 80개예요. */
+function crownGeometry(detail) {
+  const g = new IcosahedronGeometry(1, detail);
   const p = g.getAttribute('position');
   const v = new Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -33,21 +49,25 @@ function crownGeometry() {
   return white(g);
 }
 
-/** 소나무 잎(원뿔 두 단, 밑이 원점, 높이 1) */
+/** 먼 소나무(원뿔 두 단, 밑이 원점, 높이 1) */
 function pineGeometry() {
-  const a = new ConeGeometry(0.42, 0.62, 7).translate(0, 0.31, 0);
-  const b = new ConeGeometry(0.3, 0.5, 7).translate(0, 0.62, 0);
+  // 밑면은 보이지 않아서 빼요.
+  const a = new ConeGeometry(0.42, 0.62, 7, 1, true).translate(0, 0.31, 0);
+  const b = new ConeGeometry(0.3, 0.5, 7, 1, true).translate(0, 0.62, 0);
   const g = mergeGeometries([a.toNonIndexed(), b.toNonIndexed()]);
   g.computeVertexNormals();
   return white(g);
 }
 
-export function createTrees(_ctx, { model, groundY, siteH, material }) {
+export function createTrees(ctx, { model, groundY, siteH, shading }) {
   const items = [];
-  // 가까운 곳은 촘촘히, 먼 곳은 성기게 후보 자리를 훑어요.
+  // 낮은 화질에서는 숲을 조금 성기게 해요.
+  const thin = ctx?.quality?.tier === 'low' ? 1.4 : 1;
   let id = 0;
-  for (let r = MIN_R; r < MAX_R; r += Math.max(7, r * 0.03)) {
-    const step = Math.max(7, r * 0.03);
+  for (let r = MIN_R; r < FOREST_R; r += stepAt(r) * thin) {
+    const step = stepAt(r) * thin;
+    // 들판의 외딴 나무는 예전 간격일 때와 같은 수가 되게 뽑는 비율을 줄여요.
+    const sparseK = Math.min(1, (step / sparseStepAt(r)) ** 2);
     const n = Math.max(8, Math.round((Math.PI * 2 * r) / step));
     for (let j = 0; j < n; j++) {
       id++;
@@ -61,69 +81,143 @@ export function createTrees(_ctx, { model, groundY, siteH, material }) {
       const shoreK = s.shore > 0 && s.shore < 70 ? 1 - s.shore / 70 : 0;
       let kind = null;
       const roll = rand(id, 3);
-      if (roll < forest * 0.75) kind = fbm(x / 700 + 31, z / 700, 3) > 0.48 + rand(id, 4) * 0.12 ? 'pine' : 'decid';
-      else if (roll < shoreK * 0.35 + s.sand * 0.04) kind = 'willow';
-      else if (roll < 0.035) kind = rand(id, 5) < 0.6 ? 'decid' : 'willow';
+      // 숲: 숲 정도가 어지간하면 거의 모든 자리에 나무가 서요(빼곡한 숲).
+      const forestP = Math.min(1, forest * 1.6) * 0.96;
+      const inForest = roll < forestP;
+      // 소나무와 활엽수가 수백 m 크기의 무리로 섞여요(서울 둘레 산은 소나무가 많아요).
+      if (inForest) kind = fbm(x / 260 + 31, z / 260, 3) * 0.7 + fbm(x / 900, z / 900 + 7, 2) * 0.3 > 0.4 + rand(id, 4) * 0.14 ? 'pine' : 'decid';
+      else if (rr < MAX_R && roll < forestP + (shoreK * 0.35 + s.sand * 0.04) * sparseK) kind = 'willow';
+      else if (rr < MAX_R && rand(id, 10) < 0.035 * sparseK) kind = rand(id, 5) < 0.6 ? 'decid' : 'willow';
       if (!kind) continue;
-      const grow = 1 + rr / 2200; // 먼 나무는 숲 덩어리처럼 크게
-      const y = groundY + (s.h - siteH) - curvatureDrop(rr) - 0.4;
-      items.push({ kind, x, y, z, size: (0.8 + 0.4 * rand(id, 6)) * grow, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2 });
+      const near = rr < NEAR_R;
+      const grow = near ? 1 : 1 + rr / 2200; // 먼 나무는 크게
+      const y = groundY + (s.h - siteH) - curvatureDrop(rr) - (near ? 0.1 : 0.4);
+      const size = (0.8 + 0.4 * rand(id, 6)) * grow;
+      // 숲 덩어리는 옆 덩어리와 맞닿게 넓혀요(멀면 덩어리 하나가 여러 그루 몫이에요).
+      const clump = inForest && !near ? Math.max(3.1 * size, 0.62 * step * (0.9 + 0.25 * rand(id, 11))) : 0;
+      items.push({ kind, near, x, y, z, size, clump, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2, pick: rand(id, 9) });
     }
   }
   if (items.length === 0) return null;
 
-  const byKind = (k) => items.filter((t) => t.kind === k);
-  const pines = byKind('pine'), leafy = items.filter((t) => t.kind !== 'pine');
-
-  const trunks = new InstancedMesh(white(new CylinderGeometry(0.16, 0.24, 1, 5).translate(0, 0.5, 0)), material, items.length);
-  const crowns = new InstancedMesh(crownGeometry(), material, Math.max(1, leafy.length));
-  const pineTops = new InstancedMesh(pineGeometry(), material, Math.max(1, pines.length));
-
   const m = new Matrix4(), q = new Quaternion(), p = new Vector3(), sc = new Vector3(), up = new Vector3(0, 1, 0);
-  items.forEach((t, i) => {
+  const object3d = new Group();
+  object3d.name = 'outside-trees';
+  const meshes = [];
+  const add = (mesh, n) => {
+    mesh.count = n;
+    mesh.frustumCulled = false;
+    mesh.instanceMatrix.needsUpdate = true;
+    meshes.push(mesh);
+    object3d.add(mesh);
+    return mesh;
+  };
+
+  // ── 가까운 나무: 갈래마다 줄기·가지 한 벌, 잎 판 한 벌
+  const atlas = createLeafAtlas();
+  shading.card.uniforms.uAtlas.value = atlas;
+  const nearItems = atlas ? items.filter((t) => t.near) : [];
+  const groups = [];
+  for (const [kind, list] of Object.entries(VARIANTS)) {
+    list.forEach(([name, seed], vi) => {
+      const mine = nearItems.filter((t) => t.kind === kind && Math.floor(t.pick * list.length) === vi);
+      if (!mine.length) return;
+      const geo = buildTree(name, seed);
+      const bark = add(new InstancedMesh(geo.bark, shading.bark, mine.length), mine.length);
+      const cards = add(new InstancedMesh(geo.cards, shading.card, mine.length), mine.length);
+      const k = kind === 'pine' ? 1.25 : kind === 'willow' ? 1.05 : 1.15;
+      mine.forEach((t, i) => {
+        q.setFromAxisAngle(up, t.turn);
+        m.compose(p.set(t.x, t.y, t.z), q, sc.setScalar(t.size * k));
+        bark.setMatrixAt(i, m);
+        cards.setMatrixAt(i, m);
+      });
+      groups.push({ mine, bark, cards });
+    });
+  }
+
+  // ── 먼 나무: 덩어리. 줄기는 따로 선 나무에만 그려요(빼곡한 숲은 우듬지에 가려 줄기가 안 보여요).
+  const far = atlas ? items.filter((t) => !t.near) : items;
+  const CLUMP = 7; // 이보다 넓은 숲 덩어리는 납작한 우듬지 덩어리로 그려요
+  const solo = far.filter((t) => t.clump < CLUMP);
+  const farPines = far.filter((t) => t.kind === 'pine'), farLeafy = far.filter((t) => t.kind !== 'pine');
+  // 덩어리 모양: 1.5 km 안은 조금 더 둥글게(면 80개), 그 밖은 단순하게(면 20개)
+  const nearLeafy = farLeafy.filter((t) => Math.hypot(t.x, t.z) < 1500), farthest = farLeafy.filter((t) => Math.hypot(t.x, t.z) >= 1500);
+  const trunks = add(new InstancedMesh(white(new CylinderGeometry(0.16, 0.24, 1, 5).translate(0, 0.5, 0)), shading.bark, Math.max(1, solo.length)), solo.length);
+  const crowns = add(new InstancedMesh(crownGeometry(1), shading.bark, Math.max(1, nearLeafy.length)), nearLeafy.length);
+  const crownsLo = add(new InstancedMesh(crownGeometry(0), shading.bark, Math.max(1, farthest.length)), farthest.length);
+  const pineTops = add(new InstancedMesh(pineGeometry(), shading.bark, Math.max(1, farPines.length)), farPines.length);
+  solo.forEach((t, i) => {
     const trunkH = t.kind === 'pine' ? 4.2 : t.kind === 'willow' ? 2.6 : 3.6;
     q.setFromAxisAngle(up, t.turn);
     m.compose(p.set(t.x, t.y, t.z), q, sc.set(t.size * 1.3, trunkH * t.size, t.size * 1.3));
     trunks.setMatrixAt(i, m);
   });
-  leafy.forEach((t, i) => {
+  const placeCrown = (mesh) => (t, i) => {
     const willow = t.kind === 'willow';
-    const rad = (willow ? 3.6 : 3.1) * t.size;
-    const lift = (willow ? 2.6 : 3.6) * t.size + rad * (willow ? 0.55 : 0.7);
     q.setFromAxisAngle(up, t.turn);
-    m.compose(p.set(t.x, t.y + lift, t.z), q, sc.set(rad, rad * (willow ? 0.9 : 1.15), rad));
-    crowns.setMatrixAt(i, m);
-  });
-  pines.forEach((t, i) => {
+    if (t.clump >= CLUMP) {
+      // 숲 덩어리: 넓고 납작해서 이웃과 이어진 우듬지가 돼요. 꼭대기는 땅에서 10~15 m예요.
+      const vy = Math.max(5, t.clump * 0.45);
+      const top = (10 + 5 * t.tone) * (1 + Math.hypot(t.x, t.z) / 6000);
+      m.compose(p.set(t.x, t.y + top - vy, t.z), q, sc.set(t.clump, vy, t.clump));
+    } else {
+      const rad = Math.max((willow ? 3.6 : 3.1) * t.size, t.clump);
+      const lift = (willow ? 2.6 : 3.6) * t.size + rad * (willow ? 0.55 : 0.7);
+      m.compose(p.set(t.x, t.y + lift, t.z), q, sc.set(rad, rad * (willow ? 0.9 : 1.15), rad));
+    }
+    mesh.setMatrixAt(i, m);
+  };
+  nearLeafy.forEach(placeCrown(crowns));
+  farthest.forEach(placeCrown(crownsLo));
+  farPines.forEach((t, i) => {
     q.setFromAxisAngle(up, t.turn);
-    const h = 11 * t.size;
-    m.compose(p.set(t.x, t.y + 2.2 * t.size, t.z), q, sc.set(h * 0.55, h, h * 0.55));
+    if (t.clump >= CLUMP) {
+      // 소나무 숲 덩어리: 넓은 원뿔 언덕처럼 솟은 우듬지
+      const h = (13 + 5 * t.tone) * (1 + Math.hypot(t.x, t.z) / 6000);
+      const w = t.clump / 0.42;
+      m.compose(p.set(t.x, t.y - 1.5, t.z), q, sc.set(w, h, w));
+    } else {
+      const h = 11 * t.size;
+      m.compose(p.set(t.x, t.y + 2.2 * t.size, t.z), q, sc.set(h * 0.55, h, h * 0.55));
+    }
     pineTops.setMatrixAt(i, m);
   });
 
-  const group = [trunks, crowns, pineTops];
-  for (const mesh of group) {
-    mesh.frustumCulled = false;
-    mesh.instanceMatrix.needsUpdate = true;
-  }
-  crowns.count = leafy.length;
-  pineTops.count = pines.length;
-
   const c = new Color();
   const trunkColor = new Color('#4a3f36');
-  function paint(pal) {
-    items.forEach((t, i) => trunks.setColorAt(i, c.copy(trunkColor).multiplyScalar(0.8 + 0.4 * t.tone)));
-    leafy.forEach((t, i) => {
-      if (t.kind === 'willow') c.copy(pal.decid).lerp(pal.reed, 0.45);
+  const twigColor = new Color().setRGB(0.36, 0.31, 0.27);
+  function paint(pal, doy) {
+    // 가까운 나무: 그루마다 조금씩 다른 밝기, 철에 맞는 잎·가지 색
+    for (const g of groups) {
+      g.mine.forEach((t, i) => {
+        const k = 0.82 + 0.36 * t.tone;
+        g.bark.setColorAt(i, c.setScalar(k));
+        g.cards.setColorAt(i, c.setScalar(k));
+      });
+      g.bark.instanceColor.needsUpdate = true;
+      g.cards.instanceColor.needsUpdate = true;
+    }
+    const u = shading.card.uniforms;
+    u.uLeaf.value = leafAmount(doy);
+    u.uLeafColor.value.copy(pal.decid);
+    u.uTwigColor.value.copy(twigColor);
+    u.uPineColor.value.copy(pal.pine);
+    u.uWillowColor.value.copy(willowColor(doy));
+    // 먼 나무 덩어리
+    solo.forEach((t, i) => trunks.setColorAt(i, c.copy(trunkColor).multiplyScalar(0.8 + 0.4 * t.tone)));
+    const willowC = willowColor(doy);
+    const tint = (mesh) => (t, i) => {
+      if (t.kind === 'willow') c.copy(willowC).lerp(pal.decid, 0.4);
       else c.copy(pal.decid);
-      crowns.setColorAt(i, c.multiplyScalar(0.8 + 0.4 * t.tone));
-    });
-    pines.forEach((t, i) => pineTops.setColorAt(i, c.copy(pal.pine).multiplyScalar(0.85 + 0.3 * t.tone)));
-    for (const mesh of group) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      // 숲 덩어리는 밝기 차이를 크게 해서 우듬지가 하나하나 보여요.
+      mesh.setColorAt(i, c.multiplyScalar(t.clump >= CLUMP ? 0.62 + 0.55 * t.tone : 0.8 + 0.4 * t.tone));
+    };
+    nearLeafy.forEach(tint(crowns));
+    farthest.forEach(tint(crownsLo));
+    farPines.forEach((t, i) => pineTops.setColorAt(i, c.copy(pal.pine).multiplyScalar(t.clump >= CLUMP ? 0.7 + 0.5 * t.tone : 0.85 + 0.3 * t.tone)));
+    for (const mesh of [trunks, crowns, crownsLo, pineTops]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }
 
-  const object3d = new Group();
-  object3d.name = 'outside-trees';
-  object3d.add(...group);
-  return { object3d, paint, count: items.length };
+  return { object3d, paint, count: items.length, near: nearItems.length };
 }
