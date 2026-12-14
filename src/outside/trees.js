@@ -29,10 +29,8 @@ function crownGeometry() {
     const k = 0.82 + 0.3 * fbm(v.x * 2.3 + 5, v.z * 2.3 + v.y * 1.7, 2);
     p.setXYZ(i, v.x * k, v.y * k * 0.85, v.z * k);
   }
-  g.deleteAttribute('normal');
-  const merged = mergeGeometries([g.toNonIndexed()]);
-  merged.computeVertexNormals();
-  return white(merged);
+  g.computeVertexNormals();
+  return white(g);
 }
 
 /** 소나무 잎(원뿔 두 단, 밑이 원점, 높이 1) */

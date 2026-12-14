@@ -40,3 +40,15 @@ test('계절 색: 12월은 잎 진 숲, 7월은 푸른 숲', () => {
   assert.equal(dayOfYear(2026, 1, 1), 1);
   assert.equal(dayOfYear(2026, 12, 31), 365);
 });
+
+test('남쪽 창 바깥벽에서 10 m 앞이 한강이에요', async () => {
+  const { placeByRiver } = await import('../src/outside/index.js');
+  const placed = placeByRiver(model, layout.OUTSIDE, layout);
+  const w = layout.WINDOWS.find((x) => x.id === 'south');
+  const wall = layout.WALLS.find((x) => x.id === w.wall);
+  const u = (w.a0 + w.a1) / 2;
+  assert.equal(placed.sample(u, wall.z1 + 8).water, 0, '8 m 앞은 물가 땅');
+  assert.equal(placed.sample(u, wall.z1 + 12).water, 1, '12 m 앞은 물');
+  assert.equal(placed.sample(u, wall.z1 + 200).water, 1, '200 m 앞도 물(강폭)');
+  assert.equal(placed.sample(0, 0).water, 0, '건물 자리는 땅');
+});

@@ -4,7 +4,7 @@ import {
   BoxGeometry, BufferAttribute, BufferGeometry, Color, FogExp2, Group, Mesh, ShaderMaterial, UniformsLib, UniformsUtils, Vector3,
 } from 'three';
 import { SITE, kstParts } from '../sun.js';
-import { createTerrainModel, polarGrid, curvatureDrop, fbm } from './terrain.js';
+import { createTerrainModel, polarGrid, curvatureDrop, fbm, shoreShift, shiftedModel } from './terrain.js';
 import { dayOfYear, seasonPalette } from './season.js';
 import { createTrees } from './trees.js';
 
@@ -12,13 +12,13 @@ const VERT = /* glsl */ `
 #include <common>
 #include <fog_pars_vertex>
 #ifdef USE_INSTANCING
-#define aWater 0.0
+#define aDepth 10.0
 #else
-attribute float aWater;
+attribute float aDepth;
 #endif
 varying vec3 vColor;
 varying vec3 vN;
-varying float vWater;
+varying float vDepth;
 void main() {
   vColor = color;
   vec4 mvPosition = vec4(position, 1.0);
@@ -31,7 +31,7 @@ void main() {
   vColor *= instanceColor;
 #endif
   vN = n;
-  vWater = aWater;
+  vDepth = aDepth;
   mvPosition = modelViewMatrix * mvPosition;
   gl_Position = projectionMatrix * mvPosition;
   #include <fog_vertex>
@@ -43,16 +43,22 @@ const FRAG = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSun;
 uniform vec3 uSky;
+uniform vec3 uWater;
 varying vec3 vColor;
 varying vec3 vN;
-varying float vWater;
+varying float vDepth;
 void main() {
   vec3 n = normalize(vN);
   float ndl = max(dot(n, uSunDir), 0.0);
   vec3 light = (uSky * (0.62 + 0.38 * n.y) + uSun * ndl) * RECIPROCAL_PI;
   vec3 c = vColor * light;
-  // 물에는 하늘이 비쳐요.
-  c = mix(c, uSky * 0.42 * RECIPROCAL_PI * 2.2 + vColor * light * 0.3, vWater * 0.75);
+  // 물: 물낯 높이(vDepth = 0)를 화면 점마다 따져서 물가 선이 또렷해요. 물에는 하늘이 비쳐요.
+  float edge = max(fwidth(vDepth), 1e-4);
+  float wet = 1.0 - smoothstep(-edge, edge, vDepth);
+  vec3 water = mix(uWater * light, uSky * 0.42 * RECIPROCAL_PI * 2.2 + uWater * light * 0.3, 0.75);
+  // 물가 바로 위의 모래는 젖어서 조금 어두워요.
+  c *= 1.0 - 0.3 * (1.0 - smoothstep(0.0, 0.35, vDepth)) * (1.0 - wet);
+  c = mix(c, water, wet);
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -63,10 +69,25 @@ void main() {
 export function createOutsideMaterial() {
   const uniforms = UniformsUtils.merge([
     UniformsLib.fog,
-    { uSunDir: { value: new Vector3(0, 1, 0) }, uSun: { value: new Color() }, uSky: { value: new Color() } },
+    { uSunDir: { value: new Vector3(0, 1, 0) }, uSun: { value: new Color() }, uSky: { value: new Color() }, uWater: { value: new Color(0x4c5a60) } },
   ]);
   const material = new ShaderMaterial({ uniforms, vertexShader: VERT, fragmentShader: FRAG, vertexColors: true, fog: true });
   return material;
+}
+
+/**
+ * 방이 든 건물을 물가에 세워요: 정한 창(OUTSIDE.riverInFront.window) 바깥벽에서 물까지 gap(m)이 되게 땅을 옮겨요.
+ * 옮기는 거리는 수백 m라 해 위치와 날씨(SITE, 소수 둘째 자리)는 그대로예요.
+ */
+export function placeByRiver(model, O, L) {
+  const want = O.riverInFront;
+  const w = want && L.WINDOWS.find((x) => x.id === want.window);
+  const wall = w && L.WALLS.find((x) => x.id === w.wall);
+  if (!wall) return model;
+  const u = (w.a0 + w.a1) / 2, [fx, , fz] = w.facing;
+  const x = wall.along === 'x' ? u : fx > 0 ? wall.x1 : wall.x0;
+  const z = wall.along === 'x' ? (fz > 0 ? wall.z1 : wall.z0) : u;
+  return shiftedModel(model, shoreShift(model, x, z, fx, fz, want.gap));
 }
 
 export function create(ctx) {
@@ -76,7 +97,7 @@ export function create(ctx) {
   group.userData.skipGI = true; // 방 안 반사광 계산에서는 빼요(전처럼 하늘색만 봐요)
   group.userData.noRaycast = true; // 누르기 광선이 큰 땅을 뒤지지 않게 해요
 
-  const model = createTerrainModel(O, SITE);
+  const model = placeByRiver(createTerrainModel(O, SITE), O, ctx.layout);
   const groundY = -O.floorAboveGround; // 방 바로 아래 땅의 높이(장면 좌표)
   const siteH = model.sample(0, 0).h;
 
@@ -90,9 +111,9 @@ export function create(ctx) {
     const s = model.sample(x, z);
     const d = Math.hypot(x, z);
     pos[i * 3] = x;
-    pos[i * 3 + 1] = groundY + (s.h - siteH) - curvatureDrop(d);
+    pos[i * 3 + 1] = groundY + (s.surface - siteH) - curvatureDrop(d);
     pos[i * 3 + 2] = z;
-    info[i * 5] = s.water;
+    info[i * 5] = Math.max(-5, Math.min(5, s.depth));
     info[i * 5 + 1] = s.sand;
     info[i * 5 + 2] = s.rock;
     info[i * 5 + 3] = fbm(x / 160, z / 160, 3);
@@ -103,10 +124,10 @@ export function create(ctx) {
   geometry.setIndex(grid.index);
   geometry.computeVertexNormals();
   const colors = new Float32Array(count * 3);
-  const waterAttr = new Float32Array(count);
-  for (let i = 0; i < count; i++) waterAttr[i] = info[i * 5];
+  const depthAttr = new Float32Array(count);
+  for (let i = 0; i < count; i++) depthAttr[i] = info[i * 5];
   geometry.setAttribute('color', new BufferAttribute(colors, 3));
-  geometry.setAttribute('aWater', new BufferAttribute(waterAttr, 1));
+  geometry.setAttribute('aDepth', new BufferAttribute(depthAttr, 1));
 
   const material = createOutsideMaterial();
   const ground = new Mesh(geometry, material);
@@ -119,12 +140,10 @@ export function create(ctx) {
   const c = new Color(), t = new Color();
   function paint(pal) {
     for (let i = 0; i < count; i++) {
-      const water = info[i * 5], sand = info[i * 5 + 1], rock = info[i * 5 + 2], mottle = info[i * 5 + 3], pineK = info[i * 5 + 4];
+      const sand = info[i * 5 + 1], rock = info[i * 5 + 2], mottle = info[i * 5 + 3], pineK = info[i * 5 + 4];
       const y = pos[i * 3 + 1] - groundY + siteH; // 해발 어림(지구 둥근 것 빼기 전)
       const slope = 1 - normals[i * 3 + 1];
-      if (water > 0.5) {
-        c.copy(pal.water);
-      } else {
+      {
         // 높거나 비탈진 곳은 숲, 낮고 평평한 곳은 풀밭이에요.
         const forest = Math.min(1, Math.max(0, (y - 18) / 25 + slope * 6 + (mottle - 0.5) * 0.8)) * (1 - sand * 0.9);
         const pine = Math.min(1, Math.max(0, (pineK - 0.42) * 2.2 + slope * 1.5));
@@ -177,6 +196,7 @@ export function create(ctx) {
     paintedDay = doy;
     const pal = seasonPalette(doy);
     paint(pal);
+    material.uniforms.uWater.value.copy(pal.water);
     trees?.paint(pal, doy);
   }
   checkSeason();

@@ -134,7 +134,8 @@ export function createTerrainModel(O, site) {
   }
 
   /**
-   * 한 자리의 땅. h: 해발 높이, water: 물이면 1, sand: 모래톱·갈대밭 정도, rock: 바위 정도,
+   * 한 자리의 땅. h: 해발 높이(물 밑은 바닥), surface: 물낯까지 편 높이, depth: 물낯에서 잰 땅 높이(물 밑이면 음수), water: 물이면 1,
+   * sand: 모래톱·갈대밭 정도, rock: 바위 정도,
    * shore: 물가에서 떨어진 거리(m), level: 가까운 물의 높이.
    */
   function sample(x, z) {
@@ -166,7 +167,8 @@ export function createTerrainModel(O, site) {
         rock = Math.max(rock, smooth(10, 30, hill.h) * 0.5);
       }
     }
-    return { h, water, sand, rock, shore, level: w.level };
+    // 물에 잠긴 정도(물가에서 부드럽게 이어져요)와 물이면 물낯 높이로 편 겉면 높이
+    return { h, surface: Math.max(h, w.level), depth: h - w.level, water, sand, rock, shore, level: w.level };
   }
 
   return { sample, mountains, islands, segs };
@@ -208,4 +210,27 @@ export function polarGrid(rings, segments, r0, radius) {
 /** 지구가 둥글어서 멀리 있는 것이 내려가 보이는 양(m). 빛이 휘는 것(0.87)도 넣었어요. */
 export function curvatureDrop(d) {
   return (d * d * 0.87) / (2 * 6371000);
+}
+
+/**
+ * 창 앞 물가 맞추기: (x, z)에서 (dx, dz) 쪽으로 가다 처음 물을 만나는 곳이 gap(m) 앞에 오도록 땅을 옮길 양.
+ * 물을 찾지 못하면 옮기지 않아요.
+ */
+export function shoreShift(model, x, z, dx, dz, gap, maxDist = 6000) {
+  const wet = (d) => model.sample(x + dx * d, z + dz * d).water > 0.5;
+  let d = 0;
+  while (d < maxDist && !wet(d)) d += 4;
+  if (d >= maxDist) return { x: 0, z: 0 };
+  let lo = Math.max(0, d - 4);
+  while (d - lo > 0.1) {
+    const m = (lo + d) / 2;
+    if (wet(m)) d = m; else lo = m;
+  }
+  return { x: dx * (d - gap), z: dz * (d - gap) };
+}
+
+/** 땅을 shift만큼 옮겨 본 모형(방은 그대로 있고 둘레 땅이 움직여요) */
+export function shiftedModel(model, shift) {
+  if (!shift.x && !shift.z) return model;
+  return { ...model, shift, sample: (x, z) => model.sample(x + shift.x, z + shift.z) };
 }
