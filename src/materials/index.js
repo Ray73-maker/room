@@ -57,6 +57,10 @@ const DEFINITIONS = {
 
   // 조명과 전기
   lampBody: { color: 0xefefec, roughness: 0.42 },
+  bookCover: { color: 0xffffff, roughness: 0.78 }, // 책 표지(책마다 색은 따로 곱해요)
+  laptopBody: { color: 0xa9abaf, roughness: 0.38, metalness: 0.25 },
+  laptopScreen: { color: 0x0c0d10, roughness: 0.18 },
+  laptopKeys: { color: 0x2b2d31, roughness: 0.6 },
   // 전등 확산판: emissiveIntensity가 곧 휘도예요(장면 단위 1 = 1000 cd/m²). 꺼진 상태로 시작해요.
   ledDiffuser: { color: 0xf4f4f2, roughness: 0.6, emissive: 0xffffff, emissiveIntensity: 0 },
   lampFrame: { color: 0xdedcd6, roughness: 0.45 }, // 천장 등의 빛나지 않는 테

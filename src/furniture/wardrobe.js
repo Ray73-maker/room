@@ -42,6 +42,13 @@ export function create(ctx) {
     const o = { moving: true };
     // 모서리를 살짝 둥글려서, 문 사이 3 mm 틈이 끊긴 점선이 아니라 이어진 홈으로 보여요.
     box(pivot, -doorT, 0, plinth + 0.01, w.h - 0.004, Math.min(0, dir * width), Math.max(0, dir * width), m, { ...o, r: 0.003 });
+    // 문 안쪽의 컵 경첩 두 개와, 옆판에서 그리로 이어지는 짧은 팔
+    const hingeMat = ctx.materials.get('latch');
+    for (const y of [0.25, 1.85]) {
+      cylinder(pivot, 0.0175, 0.0175, 0.004, hingeMat, 0.002, y, dir * 0.03, { ...o, cast: false, segments: 16 }).rotation.z = Math.PI / 2;
+      const a0 = side === 'north' ? w.z0 + t : hingeZ - 0.032, a1 = side === 'north' ? hingeZ + 0.032 : w.z1 - t;
+      box(shell, body + 0.004, body + 0.045, y - 0.01, y + 0.01, a0, a1, hingeMat, { cast: false });
+    }
     const h0 = dir * (width - 0.045), h1 = dir * (width - 0.03);
     box(pivot, -doorT - 0.02, -doorT, 0.95, 1.2, Math.min(h0, h1), Math.max(h0, h1), metal, o);
 

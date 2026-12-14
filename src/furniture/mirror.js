@@ -17,7 +17,14 @@ export function create(ctx) {
   const fx = m.facing[0];
   const face = fx > 0 ? wall.x1 : wall.x0;
   const x0 = Math.min(face, face + fx * m.depth), x1 = Math.max(face, face + fx * m.depth);
-  box(g, x0, x1, m.bottom, m.top, m.a0, m.a1, ctx.materials.get('mirrorFrame'), { r: 0.004, name: '거울 틀' });
+  // 뒤판 위에 네 변 막대를 유리보다 6 mm 앞으로 나오게 둘러서, 틀이 유리를 감싸 보여요.
+  const frameMat = ctx.materials.get('mirrorFrame'), fo = { r: 0.004, name: '거울 틀' };
+  box(g, x0, x1, m.bottom + 0.001, m.top - 0.001, m.a0 + 0.001, m.a1 - 0.001, frameMat, { name: '거울 틀' });
+  const bx0 = Math.min(face, face + fx * (m.depth + 0.007)), bx1 = Math.max(face, face + fx * (m.depth + 0.007));
+  box(g, bx0, bx1, m.bottom, m.bottom + m.frame, m.a0, m.a1, frameMat, fo);
+  box(g, bx0, bx1, m.top - m.frame, m.top, m.a0, m.a1, frameMat, fo);
+  box(g, bx0, bx1, m.bottom + m.frame, m.top - m.frame, m.a0, m.a0 + m.frame, frameMat, fo);
+  box(g, bx0, bx1, m.bottom + m.frame, m.top - m.frame, m.a1 - m.frame, m.a1, frameMat, fo);
 
   const tier = ctx.quality.tier;
   const scale = tier === 'high' ? 1 : tier === 'mid' ? 0.75 : 0.5;

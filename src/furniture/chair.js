@@ -19,6 +19,9 @@ export function create(ctx) {
   g.add(back);
   box(g, -0.02, 0.02, c.seatH - 0.02, c.seatH + 0.2, 0.2, 0.235, dark, o);
   cylinder(g, 0.026, 0.026, c.seatH - 0.15, ctx.materials.get('chrome'), 0, (c.seatH - 0.07 + 0.08) / 2 + 0.01, 0, o);
+  // 다섯 다리가 만나는 가운데 허브와 좌판 밑의 기울기 장치
+  cylinder(g, 0.05, 0.05, 0.05, dark, 0, 0.0825, 0, o);
+  box(g, -0.1, 0.1, c.seatH - 0.11, c.seatH - 0.07, -0.1, 0.1, dark, o);
   const wheel = new SphereGeometry(0.03, 12, 8);
   for (let i = 0; i < 5; i++) {
     const arm = new Group();
@@ -26,7 +29,7 @@ export function create(ctx) {
     g.add(arm);
     box(arm, -0.022, 0.022, 0.065, 0.1, 0, 0.3, dark, o);
     const w = new Mesh(wheel, dark);
-    w.position.set(0, 0.03, 0.29);
+    w.position.set(0, 0.035, 0.29); // 다리 팔 밑에 붙어요
     w.castShadow = true;
     arm.add(w);
   }

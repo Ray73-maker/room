@@ -223,6 +223,19 @@ export const FURNITURE = {
     name: '책장', room: 'bed',
     x0: B.x1 - 0.55, x1: B.x1, z0: 0, z1: 1.55,
     h: 1.9,
+    // 책(사용자가 고름, 2026-12-13): 아래에서 몇 번째 칸(row, 0부터), 왼쪽·오른쪽(col: 0이 북쪽), 채우는 정도
+    books: [
+      { row: 1, col: 1, fill: 0.75 },
+      { row: 2, col: 0, fill: 0.55 },
+      { row: 3, col: 1, fill: 0.4 },
+    ],
+    bookSeed: 7,
+  },
+  laptop: {
+    name: '노트북', room: 'desk',
+    // 사용자가 고름(2026-12-13). 의자 앞 책상 위에 반쯤 연 채 꺼져 있어요. 화면이 북쪽, 자판이 의자 쪽이에요.
+    x: D.x1 - 0.8, z: D.z1 - 0.86 - 0.27,
+    w: 0.31, d: 0.22, openDeg: 108,
   },
   bed: {
     name: '침대', room: 'bed',

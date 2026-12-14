@@ -10,5 +10,7 @@ import * as bookshelf from './furniture/bookshelf.js';
 import * as bed from './furniture/bed.js';
 import * as deskLamp from './furniture/deskLamp.js';
 import * as mirror from './furniture/mirror.js';
+import * as books from './furniture/books.js';
+import * as laptop from './furniture/laptop.js';
 
-export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp, mirror];
+export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp, mirror, books, laptop];
