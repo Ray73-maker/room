@@ -11,6 +11,7 @@ import { roadLines, createRoadMask } from './roads.js';
 import { createMap } from '../ui/map.js';
 import { createPier } from './pier.js';
 import { createMart } from './mart.js';
+import { createFlag } from './flag.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
 import { createFerry, gridReader } from './ferry.js';
@@ -185,9 +186,18 @@ export function create(ctx) {
   } catch (e) {
     console.warn('대형마트를 만들지 못했어요:', e);
   }
+  // ── 남산 꼭대기의 초거대 태극기(2026-12-15)
+  let flag = null;
+  try {
+    flag = createFlag(ctx, { model, groundY, siteH, shading, mesh: meshInfo });
+    if (flag) group.add(flag.object3d);
+  } catch (e) {
+    console.warn('태극기를 만들지 못했어요:', e);
+  }
   // ── 화면 오른쪽 위 지도 버튼과 큰 지도(2026-12-15). 같은 지형 모형으로 코드로 그려요.
   try {
     const places = mart ? [{ name: O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
+    if (flag) places.push({ name: '태극기', kind: 'flag', center: flag.at });
     ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places });
   } catch (e) {
     console.warn('지도를 만들지 못했어요:', e);
@@ -248,6 +258,7 @@ export function create(ctx) {
     shading.update(ctx, dt);
     pier?.update(dt);
     mart?.update(dt);
+    flag?.update(dt);
     stairwell?.update(dt);
     ferry?.update(dt);
     sky.position.copy(ctx.camera.position);

@@ -349,6 +349,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     if (s === size && canvas.width === Math.round(s * dpr)) return;
     size = s;
     canvas.style.width = canvas.style.height = `${s}px`;
+    panel.style.width = `${s}px`; // 아래 글이 길어도 창이 지도보다 넓어지지 않게(넓어지면 바깥을 눌러도 안 닫혀요)
     canvas.width = canvas.height = Math.round(s * dpr);
     lastKey = '';
   }
@@ -445,6 +446,30 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     }
     // 대형마트 같은 곳: 크면 지붕 모양, 작으면 네모 점(2026-12-15)
     for (const pl of places) {
+      if (pl.kind === 'flag') {
+        // 태극기: 작은 깃대와 깃발(흰 바탕에 태극)
+        const fx = X(pl.center[0]), fy = Y(pl.center[1]);
+        g.strokeStyle = '#333';
+        g.lineWidth = 1.6 * u;
+        g.beginPath();
+        g.moveTo(fx, fy);
+        g.lineTo(fx, fy - 20 * u);
+        g.stroke();
+        g.fillStyle = '#fff';
+        g.fillRect(fx, fy - 20 * u, 13.5 * u, 9 * u);
+        g.lineWidth = 0.8 * u;
+        g.strokeRect(fx, fy - 20 * u, 13.5 * u, 9 * u);
+        const tx = fx + 6.75 * u, ty = fy - 15.5 * u, tr = 2.3 * u;
+        g.fillStyle = '#cd2e3a';
+        g.beginPath();
+        g.arc(tx, ty, tr, Math.PI, 2 * Math.PI);
+        g.fill();
+        g.fillStyle = '#0047a0';
+        g.beginPath();
+        g.arc(tx, ty, tr, 0, Math.PI);
+        g.fill();
+        continue;
+      }
       const xs = pl.footprint.map((p) => p[0]);
       const pw = (Math.max(...xs) - Math.min(...xs)) * pxm;
       g.fillStyle = 'rgb(168,118,70)';
@@ -507,6 +532,10 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     if (inView([0.5, 2])) label('거주지', X(0.5), homeY, { size: 13, weight: 700, color: '#222' });
     for (const pl of places) {
       if (!inView(pl.center)) continue;
+      if (pl.kind === 'flag') {
+        label(pl.name, X(pl.center[0]) + 7 * u, Y(pl.center[1]) - 29 * u, { size: 12, weight: 700, color: '#8a1f28' });
+        continue;
+      }
       const zs = pl.footprint.map((p) => p[1]);
       const ty = Math.min(Y(Math.min(...zs)), Y(pl.center[1]) - 4 * u) - 10 * u;
       label(pl.name, X(pl.center[0]), ty, { size: 12, weight: 700, color: '#5a3a1c' });

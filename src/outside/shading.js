@@ -19,7 +19,8 @@ float vnoise(vec2 p) {
   return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }`;
 
-const COMMON = /* glsl */ `
+/** 바깥 재질이 함께 쓰는 빛·대기 계산(태극기처럼 따로 만드는 재질도 가져다 써요) */
+export const COMMON = /* glsl */ `
 uniform vec3 uSunDir;
 uniform vec3 uSun;
 uniform vec3 uMoonDir;
