@@ -37,7 +37,7 @@ const UP = new Vector3(0, 1, 0);
  * 화면에 그려지는 땅 그물눈에서 값을 읽는 도우미예요. 멀리 있는 땅은 그물눈이 수백 m로 성겨서,
  * 화면 속 물가가 지형 모형의 물가와 많이 달라요. 잔교는 화면에 보이는 물가에 닿아야 하므로 그물눈을 따라요.
  */
-function meshReader(mesh, cx, cz, range) {
+export function meshReader(mesh, cx, cz, range) {
   const { xs, zs, index, y, depth } = mesh;
   const tris = [];
   for (let t = 0; t < index.length; t += 3) {

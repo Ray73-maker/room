@@ -10,6 +10,7 @@ import { createOutsideShading } from './shading.js';
 import { roadLines, createRoadMask } from './roads.js';
 import { createMap } from '../ui/map.js';
 import { createPier } from './pier.js';
+import { createMart } from './mart.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
 import { createFerry, gridReader } from './ferry.js';
@@ -175,9 +176,19 @@ export function create(ctx) {
   } catch (e) {
     console.warn('건물 겉을 만들지 못했어요:', e);
   }
+  // ── 대형마트(겉모습만). 멀리 있어서 화면에 그려진 땅 그물눈 위에 앉혀요.
+  const meshInfo = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6] };
+  let mart = null;
+  try {
+    mart = createMart(ctx, { model, groundY, siteH, material: shading.facade, mesh: meshInfo, uniforms: shading.facade.uniforms });
+    if (mart) group.add(mart.object3d);
+  } catch (e) {
+    console.warn('대형마트를 만들지 못했어요:', e);
+  }
   // ── 화면 오른쪽 위 지도 버튼과 큰 지도(2026-12-15). 같은 지형 모형으로 코드로 그려요.
   try {
-    ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null });
+    const places = mart ? [{ name: O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
+    ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places });
   } catch (e) {
     console.warn('지도를 만들지 못했어요:', e);
   }
@@ -197,7 +208,7 @@ export function create(ctx) {
   // ── 가까운 나무
   let trees = null;
   try {
-    trees = createTrees(ctx, { model, groundY, siteH, shading });
+    trees = createTrees(ctx, { model, groundY, siteH, shading, clear: mart ? [mart.clearRect] : [] });
     if (trees) group.add(trees.object3d);
   } catch (e) {
     console.warn('나무를 만들지 못했어요:', e);
@@ -206,8 +217,7 @@ export function create(ctx) {
   // ── 여의도 선착장(나무 잔교와 나룻배)
   let pier = null;
   try {
-    const mesh = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6] };
-    pier = createPier(ctx, { model, groundY, siteH, shading, mesh });
+    pier = createPier(ctx, { model, groundY, siteH, shading, mesh: meshInfo });
     if (pier) group.add(pier.object3d);
   } catch (e) {
     console.warn('선착장을 만들지 못했어요:', e);
@@ -237,6 +247,7 @@ export function create(ctx) {
   function update(dt) {
     shading.update(ctx, dt);
     pier?.update(dt);
+    mart?.update(dt);
     stairwell?.update(dt);
     ferry?.update(dt);
     sky.position.copy(ctx.camera.position);

@@ -173,9 +173,10 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 /**
  * @param {object} ctx
  * @param {{ model: { sample: Function, shift?: {x:number,z:number} }, O: object, site: {lat:number,lon:number},
- *   footprint?: number[][], stairwell?: {x0:number,x1:number,z0:number,z1:number} }} opts
+ *   footprint?: number[][], stairwell?: {x0:number,x1:number,z0:number,z1:number},
+ *   places?: { name: string, footprint: number[][], center: number[] }[] }} opts
  */
-export function createMap(ctx, { model, O, site, footprint = null, stairwell = null }) {
+export function createMap(ctx, { model, O, site, footprint = null, stairwell = null, places = [] }) {
   if (typeof document === 'undefined' || ctx.params?.capture === true || ctx.params?.hud === false) return null;
   const doc = document;
   const feats = mapFeatures(O, site, model.shift);
@@ -376,7 +377,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       g.fillStyle = 'rgb(160,118,78)';
       g.fillRect(X(F.x - w / 2), Y(F.root), Math.max(1.5 * u, w * pxm), Math.max(1.5 * u, F.length * pxm));
     }
-    // 건물(우리 집): 작으면 점으로
+    // 건물(거주지): 작으면 점으로
     const bw = footprint ? (Math.max(...footprint.map((p) => p[0])) - Math.min(...footprint.map((p) => p[0]))) * pxm : 0;
     if (footprint && bw > 8 * u) {
       g.fillStyle = 'rgb(120,122,128)';
@@ -399,6 +400,23 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       g.arc(X(0.5), Y(2), 5 * u, 0, Math.PI * 2);
       g.fill();
       g.stroke();
+    }
+    // 대형마트 같은 곳: 크면 지붕 모양, 작으면 네모 점(2026-12-15)
+    for (const pl of places) {
+      const xs = pl.footprint.map((p) => p[0]);
+      const pw = (Math.max(...xs) - Math.min(...xs)) * pxm;
+      g.fillStyle = 'rgb(168,118,70)';
+      g.strokeStyle = '#fff';
+      g.lineWidth = 1.5 * u;
+      if (pw > 7 * u) {
+        line(pl.footprint, true);
+        g.fill();
+        g.stroke();
+      } else {
+        const s = 7 * u;
+        g.fillRect(X(pl.center[0]) - s / 2, Y(pl.center[1]) - s / 2, s, s);
+        g.strokeRect(X(pl.center[0]) - s / 2, Y(pl.center[1]) - s / 2, s, s);
+      }
     }
     // 배
     const b = ctx.boat?.state?.();
@@ -441,10 +459,16 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     };
     const inView = ([x, z], m = 0) => Math.abs(x - view.cx) < view.radius - m && Math.abs(z - view.cz) < view.radius - m;
 
-    // 우리 집과 내 화살표 자리는 먼저 비워 둬요.
+    // 거주지와 내 화살표 자리는 먼저 비워 둬요.
     const topZ = stairwell ? stairwell.z0 : footprint ? Math.min(...footprint.map((q) => q[1])) : 2;
     const homeY = bw > 8 * u ? Y(topZ) - 11 * u : Y(2) - 15 * u;
-    if (inView([0.5, 2])) label('우리 집', X(0.5), homeY, { size: 13, weight: 700, color: '#222' });
+    if (inView([0.5, 2])) label('거주지', X(0.5), homeY, { size: 13, weight: 700, color: '#222' });
+    for (const pl of places) {
+      if (!inView(pl.center)) continue;
+      const zs = pl.footprint.map((p) => p[1]);
+      const ty = Math.min(Y(Math.min(...zs)), Y(pl.center[1]) - 4 * u) - 10 * u;
+      label(pl.name, X(pl.center[0]), ty, { size: 12, weight: 700, color: '#5a3a1c' });
+    }
     if (F && view.radius < 400) label('잔교', X(F.x - (F.width ?? 1.5)) - 16 * u, Y(F.root + F.length * 0.5), { size: 12, weight: 500 });
     if (feats.landing && inView(feats.landing)) {
       label(view.radius < 3000 ? '여의도 선착장' : '선착장', X(feats.landing[0]), Y(feats.landing[1]) - 12 * u, { size: 12, weight: 500 });
