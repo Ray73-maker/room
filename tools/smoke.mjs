@@ -222,6 +222,24 @@ try {
   check('W로 노를 저어 강 쪽으로 나아감', rowed, `z ${b0.z.toFixed(2)}→${b1.z.toFixed(2)}`);
   const wk = await page.evaluate(() => window.__room.boat.wake());
   check('저어 가면 배 뒤에 물결 자국이 남음', !!wk && wk.visible && wk.trail > 2, JSON.stringify(wk));
+  // 노 쥐기(2026-12-15): 앞을 보고 앉아 있으면 두 손(손목)이 노 손잡이의 쥐는 자리 가까이(8 cm쯤)에 있어요.
+  await page.evaluate(() => { const b = window.__room.boat.state(); window.__room.player.look(b.heading, -0.4); });
+  const handGap = () => page.evaluate(() => {
+    const c = window.__room, g = c.boat.grips();
+    if (!g) return null;
+    const hands = [];
+    c.scene.traverse((o) => { if (o.isBone && (o.name === 'handR' || o.name === 'handL')) hands.push(o); });
+    return hands.map((h) => { const p = h.getWorldPosition(c.camera.position.clone()); return +Math.min(...g.map((q) => q.pos.distanceTo(p))).toFixed(3); });
+  });
+  await until(page, () => {
+    const c = window.__room, g = c.boat.grips();
+    if (!g) return false;
+    let ok = 0;
+    c.scene.traverse((o) => { if (o.isBone && (o.name === 'handR' || o.name === 'handL') && Math.min(...g.map((q) => q.pos.distanceTo(o.getWorldPosition(c.camera.position.clone())))) < 0.12) ok++; });
+    return ok === 2;
+  }, null, 15000);
+  const gaps = await handGap();
+  check('배에서 두 손이 노 손잡이를 쥠', !!gaps && gaps.length === 2 && gaps.every((d) => d < 0.12), JSON.stringify(gaps));
   // 힘껏 젓기(2026-12-15): Shift를 누른 채 저으면 빨라지고 힘이 줄어요. 다 쓰면 숨을 고르며 보통 빠르기로 돌아와요.
   const rowSpeed = await page.evaluate(() => window.__room.layout.OUTSIDE.ferry.speed);
   await page.keyboard.down('ShiftLeft');
@@ -247,6 +265,11 @@ try {
   await sleep(1500);
   const s1 = await boatNow();
   check('노를 놓으면 제자리에 멈춤', Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02, `${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
+  // 한강 어디든(2026-12-15): 잔교에서 7 km 떨어진 여의도 앞 물까지 갈 수 있고, 거기서도 그려진 물낯에 떠요.
+  const far = await page.evaluate(() => { const b = window.__room.boat; return { moved: b.moveTo(-6900, -400, Math.PI / 2), ...b.level(-6900, -400) }; });
+  await frames(page, 4);
+  const farY = await page.evaluate(() => window.__room.scene.getObjectByName('outside-ferry-boat').position.y);
+  check('한강 멀리(여의도 앞)까지 배가 감', far.moved && far.drawn !== null && Math.abs(farY - far.drawn) < 0.15, `y=${farY.toFixed(2)} 물낯=${far.drawn?.toFixed(2)}`);
   await page.evaluate(() => { const b = window.__room.boat; b.moveTo(b.home.x, b.home.z, b.home.heading); });
   // 지도(2026-12-15): 오른쪽 위 버튼을 누르면 큰 지도가 뜨고 다 그려져요. 바깥을 누르면 닫히고, M으로 열고 Esc로 닫아요.
   // 마우스가 3D 화면에 붙잡혀 있으면(포인터 잠금) 버튼을 누를 수 없어요. 실제처럼 먼저 풀고 눌러요.

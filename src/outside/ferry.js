@@ -1,6 +1,6 @@
 // 건물 앞 한강의 작은 나무 잔교와 나룻배(2026-12-14, 사용자 요청 「배 타기」).
 // 배를 누르면(손이 닿는 거리 안) 올라타서 앉고, 이동 막대·W/S로 노를 저어 나아가고 A/D로 돌아요.
-// 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 잔교에서 range(m) 안의 물에서만 다니고,
+// 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 한강 어디든 배 밑이 걸리지 않는 물에서 다니고,
 // 화면에 그려진 물가에 닿으면 멈춰요. 잔교나 뭍 가까이에서 「내리기」로 내려요.
 // 숫자는 src/layout.js의 OUTSIDE.ferry에 있어요.
 import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
@@ -65,7 +65,13 @@ export function gridReader({ xs, zs, index, rings, segments, r0, radius, y, dept
  * @param {(x:number,z:number)=>boolean} opts.wetAt 지형 모형에서 물인지
  * @param {(x:number,z:number)=>({y:number,depth:number}|null)} opts.read 화면에 그려진 땅에서 읽기
  */
-export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, read }) {
+export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWater, wetAt, read }) {
+  // 배와 물결 자국은 화면에 그려진 물낯에 떠요. 멀리서는 땅 격자 칸이 커서, 물가 가까이의 그려진 물낯이
+  // 지형 모형의 물보다 높거나 낮을 수 있어요(여의도 앞에서 0.5 m쯤). 모형에 띄우면 배가 잠겨 보였어요.
+  const waterAt = (x, z) => {
+    const r = read(x, z);
+    return r && r.depth < 0 ? r.y : modelWater(x, z);
+  };
   const F = ctx.layout.OUTSIDE.ferry;
   if (!F) return null;
   const W = F.width, x0 = F.x - W / 2, x1 = F.x + W / 2;
@@ -229,7 +235,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
 
   // 다닐 수 있는 물: 지형 모형과 화면에 그려진 땅 모두 물이고, 배 밑이 걸리지 않을 만큼 깊어요.
   const navigable = (x, z) => {
-    if (Math.hypot(x - F.x, z - zRoot) > F.range) return false;
+    if (F.range && Math.hypot(x - F.x, z - zRoot) > F.range) return false;
     if (x > x0 - 0.06 && x < x1 + 0.06 && z > zRoot - 0.5 && z < zEnd + 0.06) return false; // 잔교
     if (!wetAt(x, z)) return false;
     const r = read(x, z);
@@ -420,6 +426,8 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
       x: state.x, z: state.z, heading: state.heading, v: state.v, riding: state.riding, canLeave,
       sprint: state.sprint, stamina: stamina ? stamina.value : 1, tired: stamina ? stamina.tired : false,
     }),
+    /** 시험용: 그 자리의 물 높이(지형 모형)와 화면에 그려진 물낯 높이 */
+    level: (x, z) => ({ model: modelWater(x, z), drawn: read(x, z)?.y ?? null, depth: read(x, z)?.depth ?? null, boat: waterAt(x, z) }),
     /** 시험용: 힘을 정해요(0~1) */
     setStamina: (v) => stamina?.set(v),
     /**
