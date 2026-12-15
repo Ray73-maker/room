@@ -68,7 +68,6 @@ export function createBuilding(ctx, { material }) {
     for (const h of f.holes.filter((x) => x.glass)) {
       const gIn = at - f.out * 0.13;
       const frame = (a0, a1, y0, y1, t) => (f.axis === 'x' ? k.box(a0, a1, y0, y1, gIn - t, gIn + t, dark) : k.box(gIn - t, gIn + t, y0, y1, a0, a1, dark));
-      frame(h.a0, h.a1, h.y0, h.y1, 0.008); // 유리 자리 뒤판(짙은 색, 유리 가장자리 틈을 가려요)
       if (f.axis === 'x') k.box(h.a0, h.a1, h.y0, h.y1, gIn + f.out * 0.012 - 0.004, gIn + f.out * 0.012 + 0.004, glass);
       else k.box(gIn + f.out * 0.012 - 0.004, gIn + f.out * 0.012 + 0.004, h.y0, h.y1, h.a0, h.a1, glass);
       const n = Math.max(1, Math.round((h.a1 - h.a0) / 1.2));
@@ -90,11 +89,13 @@ export function createBuilding(ctx, { material }) {
 
   // ── 1층: 남쪽·서쪽으로 들여 지은 유리 벽(검은 창살), 처마 밑면은 나무
   const gx0 = xW + inset, gzS1 = zS1 - inset, gzS2 = zS2 - inset, gxStep = xStep - inset;
+  // 유리벽 끝은 1층 콘크리트 벽(두께 clad + 0.25)의 안쪽 면에서 멈춰요. 벽 속까지 넣으면 벽 끝면과 유리 면이 겹쳐요.
+  const wallIn = clad + 0.25 - clad;
   const store = [
-    { axis: 'x', at: gzS1, out: 1, a0: gxStep, a1: xE },
+    { axis: 'x', at: gzS1, out: 1, a0: gxStep, a1: xE - wallIn },
     { axis: 'z', at: gxStep, out: 1, a0: gzS1, a1: gzS2 },
     { axis: 'x', at: gzS2, out: 1, a0: gx0, a1: gxStep },
-    { axis: 'z', at: gx0, out: -1, a0: zN, a1: gzS2 },
+    { axis: 'z', at: gx0, out: -1, a0: zN + wallIn, a1: gzS2 },
   ];
   for (const s of store) {
     // t: 유리 면에서 바깥(+)·안쪽(-)으로 잰 거리
@@ -103,7 +104,7 @@ export function createBuilding(ctx, { material }) {
       if (s.axis === 'x') k.box(a0, a1, y0, y1, p0, p1, lk);
       else k.box(p0, p1, y0, y1, a0, a1, lk);
     };
-    pane(s.a0, s.a1, B.ground, soffit, -0.25, -0.02, look(MAT.metal, 0x1d1e1f)); // 안쪽 뒤판
+    // 유리는 불투명하게 그려서 뒤판은 두지 않아요(유리 바로 뒤에 면이 있으면 아이패드에서 빗금이 생겨요).
     pane(s.a0, s.a1, B.ground, soffit, -0.02, 0.0, glass);
     const n = Math.max(1, Math.round((s.a1 - s.a0) / 1.25));
     for (let i = 0; i <= n; i++) {

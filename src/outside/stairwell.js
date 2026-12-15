@@ -46,8 +46,10 @@ export function createStairwell(ctx, { material, terrainAt }) {
   const lampLook = look(MAT.lamp, 0xfff2da, true);
   // 바닥판·디딤판: 윗면은 돌, 나머지는 칠한 면
   const slabLook = (nx, ny) => (ny > 0.5 ? floor : plaster);
-  // 바깥벽: 바깥을 보는 면은 노출 콘크리트, 안쪽(계단실)은 칠한 벽
-  const wallLook = (out) => (nx, ny, nz) => (nx * out[0] + nz * out[1] > 0.5 ? concrete : plaster);
+  // 바깥벽: 바깥을 보는 면은 노출 콘크리트, 안쪽(계단실)은 칠한 벽, 구멍 아래 윗면(문턱·창턱)은 돌
+  const wallLook = (out) => (nx, ny, nz) => (nx * out[0] + nz * out[1] > 0.5 ? concrete : ny > 0.5 ? floor : plaster);
+  // 모서리 기둥: 바깥을 보는 두 면(옆과 북쪽)이 콘크리트예요.
+  const cornerLook = (sx) => (nx, ny, nz) => (nx * sx > 0.5 || nz < -0.5 ? concrete : plaster);
 
   const k = createBlocks();
   const surfaces = [];
@@ -58,11 +60,17 @@ export function createStairwell(ctx, { material, terrainAt }) {
   const restYs = [(levels[0] + levels[1]) / 2, (levels[1] + levels[2]) / 2];
   const northHoles = restYs.map((y) => ({ a0: 0.5, a1: C.x1 - 0.5, ...winH(y) }));
   const eastHoles = [{ a0: ex.z0, a1: ex.z1, y0: B.ground, y1: B.ground + ex.h }];
-  for (const [y0, y1, lk] of [[foot, ceil, null], [ceil, top, concrete]]) {
-    k.wall('z', C.x0, -1, z0, z1, y0, y1, C.wall, [], lk ?? wallLook([-1, 0])); // 서쪽 벽
-    k.wall('x', z0, -1, C.x0, C.x1, y0, y1, C.wall, y1 <= ceil ? northHoles : [], lk ?? wallLook([0, -1])); // 북쪽 벽
-    k.wall('z', C.x1, 1, z0, z1, y0, y1, C.wall, y1 <= ceil ? eastHoles : [], lk ?? wallLook([1, 0])); // 동쪽 벽
-  }
+  // 벽끼리 끝이 겹치면 한쪽 벽의 끝면(칠한 면)이 다른 벽의 바깥면(콘크리트)과 같은 자리에 놓여
+  // 아이패드에서 검은 빗금처럼 번갈아 보여요. 그래서 모서리는 기둥으로 따로 세우고, 벽은 그 사이만 채워요.
+  k.box(C.x0, ix0, foot, ceil, z0, zN, cornerLook(-1)); // 북서 모서리
+  k.box(ix1, C.x1, foot, ceil, z0, zN, cornerLook(1)); // 북동 모서리
+  k.wall('z', C.x0, -1, zN, z1, foot, ceil, C.wall, [], wallLook([-1, 0])); // 서쪽 벽
+  k.wall('x', z0, -1, ix0, ix1, foot, ceil, C.wall, northHoles, wallLook([0, -1])); // 북쪽 벽
+  k.wall('z', C.x1, 1, zN, z1, foot, ceil, C.wall, eastHoles, wallLook([1, 0])); // 동쪽 벽
+  // 천장 위 난간벽까지는 모두 콘크리트라 겹쳐도 같은 색이에요.
+  k.wall('z', C.x0, -1, z0, z1, ceil, top, C.wall, [], concrete);
+  k.wall('x', z0, -1, C.x0, C.x1, ceil, top, C.wall, [], concrete);
+  k.wall('z', C.x1, 1, z0, z1, ceil, top, C.wall, [], concrete);
   // 지붕판과 맨 위 천장
   k.box(ix0, ix1, ceil, B.roofTop, zN, z1, (nx, ny) => (ny < -0.5 ? plaster : concrete));
   // 방 북쪽 바깥벽의 계단실 쪽 면: 칠한 벽을 덧대요(현관문 자리는 비워요).
@@ -79,9 +87,10 @@ export function createStairwell(ctx, { material, terrainAt }) {
   for (let i = 0; i < levels.length; i++) {
     const y = levels[i];
     const isGround = i === levels.length - 1;
-    // 층 계단참(1층은 출입문 자리까지 이어져요)
+    // 층 계단참(1층은 출입문 자리까지 걸을 수 있어요. 문턱은 동쪽 벽 아랫부분의 윗면이 맡아요.
+    // 바닥판을 벽 바깥까지 뻗으면 그 옆면이 벽 바깥면과 겹쳐 빗금이 생겨요.)
     if (isGround) {
-      k.box(ix0, C.x1, y - 0.3, y, zN, z1, slabLook);
+      k.box(ix0, ix1, y - 0.3, y, zN, z1, slabLook);
       surfaces.push(flat(ix0, ix1, zL, z1, y), flat(ix1 - 0.01, C.x1, ex.z0, ex.z1, y));
     } else {
       k.box(ix0, ix1, y - B.slab, y, zL, z1, slabLook);
