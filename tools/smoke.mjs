@@ -335,6 +335,38 @@ try {
   await page.click('.room-map-btn');
   check('지도 버튼을 누르면 지도가 열림', await until(page, () => window.__room.map?.isOpen === true, null, 5000));
   check('지도를 다 그림', await until(page, () => window.__room.map.info().ready, null, 90000), JSON.stringify(await page.evaluate(() => window.__room.map.info().view)));
+  // 확대·축소(2026-12-15): 휠과 두 손가락. 움직이는 동안 바탕 그림을 늘려 바로 보이고, 손을 떼면 그 자리를 새로 그려요.
+  const mapBox = await page.evaluate(() => {
+    const r = document.querySelector('.room-map-frame canvas').getBoundingClientRect();
+    return { x: r.left, y: r.top, w: r.width, h: r.height };
+  });
+  const r0 = await page.evaluate(() => window.__room.map.info().view.radius);
+  await page.mouse.move(mapBox.x + mapBox.w / 2, mapBox.y + mapBox.h / 2);
+  await page.mouse.wheel(0, -400);
+  const wheeled = await until(page, (r) => { const i = window.__room.map.info(); return i.free && i.view.radius < r * 0.8; }, r0, 5000);
+  check('휠을 굴리면 지도가 확대됨', wheeled, `${r0} → ${await page.evaluate(() => window.__room.map.info().view.radius.toFixed(0))} m`);
+  const pinch = await page.evaluate(async () => {
+    const el = document.querySelector('.room-map-frame');
+    const r = el.querySelector('canvas').getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    const ev = (type, id, x) => el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', isPrimary: id === 11, clientX: x, clientY: cy, bubbles: true, cancelable: true }));
+    const before = window.__room.map.info().view.radius;
+    ev('pointerdown', 11, cx - 30);
+    ev('pointerdown', 12, cx + 30);
+    for (let k = 1; k <= 6; k++) {
+      ev('pointermove', 11, cx - 30 - k * 15);
+      ev('pointermove', 12, cx + 30 + k * 15);
+      await new Promise((ok) => requestAnimationFrame(ok));
+    }
+    const during = window.__room.map.info().view.radius;
+    ev('pointerup', 11, cx - 120);
+    ev('pointerup', 12, cx + 120);
+    return { before, during };
+  });
+  check('두 손가락을 벌리면 지도가 확대됨', pinch.during < pinch.before * 0.4, `${pinch.before.toFixed(0)} → ${pinch.during.toFixed(0)} m`);
+  check('손을 떼면 그 자리를 새로 그림', await until(page, () => { const i = window.__room.map.info(); return i.free && i.ready; }, null, 90000));
+  await page.click('.room-map-tabs button:nth-child(2)');
+  check('「한강」을 누르면 원래 크기로 돌아감', await until(page, () => { const i = window.__room.map.info(); return !i.free && i.view?.radius === 1500; }, null, 5000));
   await page.mouse.click(8, 400);
   check('지도 바깥을 누르면 닫힘', await until(page, () => window.__room.map.isOpen === false, null, 5000));
   await page.keyboard.press('KeyM');

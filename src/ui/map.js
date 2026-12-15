@@ -3,6 +3,8 @@
 // 지도 그림은 내려받지 않아요. 창밖 땅과 같은 지형 모형(src/outside/terrain.js)에서 점을 뽑아 물, 땅 높이, 모래톱, 바위를 칠하고,
 // 그 위에 건물, 잔교와 배, 여의도 흙길과 선착장, 산·섬·물길 이름, 내 자리 화살표를 선으로 그려요. 위가 북쪽이에요.
 // 점 뽑기는 처음 열 때 몇 프레임에 나눠서 해요(아이패드가 멈칫하지 않게). 키보드는 M으로 열고 닫고, Esc로 닫아요.
+// 두 손가락을 벌리고 오므려 확대·축소하고, 한 손가락으로 끌어 옮겨요(2026-12-15, 사용자 요청). 컴퓨터는 마우스 휠과 끌기예요.
+// 움직이는 동안에는 이미 그린 바탕 그림을 늘리고 옮겨 바로 보여 주고, 손을 떼면 그 자리를 새로 그려요.
 import { Vector3 } from 'three';
 import { toLocal } from '../outside/terrain.js';
 import { roadLines } from '../outside/roads.js';
@@ -17,6 +19,32 @@ const GRID = 200; // 한 변에서 뽑는 점 수
 const BUDGET_MS = 12; // 지도가 열려 있을 때 한 프레임에 점 뽑기에 쓰는 시간
 const WARM_MS = 3; // 닫혀 있을 때 「한강」 지도를 미리 그리는 시간(한 프레임에)
 const NICE = [5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000];
+const ZOOM = { min: 30, max: 20000, reach: 30000 }; // 확대·축소할 수 있는 반지름(m)과 가운데를 옮길 수 있는 거리
+const REDRAW_MS = 220; // 손을 떼고 이만큼 가만있으면 새로 그려요
+
+/** 지도 반지름에 맞는 높낮이 강조: 크기 단계 사이는 반지름의 로그로 이어요. */
+export function reliefFor(radius) {
+  const L = MAP_LEVELS;
+  if (radius <= L[0].radius) return L[0].relief;
+  for (let k = 1; k < L.length; k++) {
+    if (radius <= L[k].radius) {
+      const t = Math.log(radius / L[k - 1].radius) / Math.log(L[k].radius / L[k - 1].radius);
+      return L[k - 1].relief + (L[k].relief - L[k - 1].relief) * t;
+    }
+  }
+  return L[L.length - 1].relief;
+}
+
+/** 확대·축소: 지도 위 (fx, fy)(0~1) 자리의 땅이 손가락 밑에 그대로 남게 반지름을 factor배로 바꿔요. */
+export function zoomView(view, factor, fx = 0.5, fy = 0.5) {
+  const radius = Math.max(ZOOM.min, Math.min(ZOOM.max, view.radius * factor));
+  const wx = view.cx + (fx - 0.5) * 2 * view.radius, wz = view.cz + (fy - 0.5) * 2 * view.radius;
+  return clampView({ cx: wx - (fx - 0.5) * 2 * radius, cz: wz - (fy - 0.5) * 2 * radius, radius });
+}
+function clampView(v) {
+  const c = (a) => Math.max(-ZOOM.reach, Math.min(ZOOM.reach, a));
+  return { cx: c(v.cx), cz: c(v.cz), radius: v.radius, relief: reliefFor(v.radius) };
+}
 
 const clamp01 = (v) => Math.max(0, Math.min(1, v));
 const mix = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -158,7 +186,7 @@ const CSS = `
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 .room-map-head button.is-on { background: rgba(255, 255, 255, 0.92); color: #1b1d22; font-weight: 600; }
-.room-map-frame { position: relative; border-radius: 12px; overflow: hidden; background: #9fc6dc; }
+.room-map-frame { position: relative; border-radius: 12px; overflow: hidden; background: #9fc6dc; touch-action: none; cursor: grab; }
 .room-map-frame canvas { display: block; }
 .room-map-wait {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -210,7 +238,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     <div class="room-map-panel" role="dialog" aria-label="지도">
       <div class="room-map-head"><div class="room-map-tabs"></div><button type="button" class="room-map-close">닫기</button></div>
       <div class="room-map-frame"><canvas></canvas><div class="room-map-wait">지도를 그리는 중이에요…</div></div>
-      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 물길 자료 © OpenStreetMap 기여자</div>
+      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 두 손가락으로 확대·축소하고 끌어서 옮겨요 · 물길 자료 © OpenStreetMap 기여자</div>
     </div>`;
   mount.appendChild(overlay);
   const panel = overlay.querySelector('.room-map-panel');
@@ -235,6 +263,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     if (!panel.contains(e.target)) close();
   });
   overlay.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  overlay.addEventListener('gesturestart', (e) => e.preventDefault()); // 사파리가 화면 전체를 확대하지 않게
 
   // ── 지도 바탕 그림: 크기마다 하나씩 두고, 다 그린 것(shown)과 그리는 중인 것(job)을 따로 둬요.
   const cache = new Map(); // id → { shown: { view, img: canvas } | null, job: object | null }
@@ -243,6 +272,13 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
   let raf = 0;
   let size = 0, dpr = 1;
   let lastKey = '';
+  // 손으로 옮기거나 확대·축소한 지도(free). null이면 고른 크기 단계(level) 그대로예요.
+  let free = null;
+  const freeEntry = { shown: null, job: null };
+  let backdrop = null; // 마지막으로 보인 바탕 그림(새로 그리는 동안 늘려서 보여 줘요)
+  let redrawAt = 0;
+  const touches = new Map(); // 지도에 닿아 있는 손가락(또는 마우스): id → 지도 위 자리(0~1)
+  let gesture = null;
 
   const levelOf = (id) => MAP_LEVELS.find((l) => l.id === id) ?? MAP_LEVELS[1];
   const dir = new Vector3();
@@ -255,7 +291,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
   function startJob(entry, lv, cx, cz) {
     const n = GRID * GRID;
     entry.job = {
-      view: { cx, cz, radius: lv.radius, relief: lv.relief },
+      view: { cx, cz, radius: lv.radius, relief: lv.relief ?? reliefFor(lv.radius) },
       row: 0,
       h: new Float32Array(n), water: new Float32Array(n), depth: new Float32Array(n),
       sand: new Float32Array(n), rock: new Float32Array(n),
@@ -318,23 +354,30 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
   }
 
   // ── 그리기
-  function draw(e) {
-    const shown = e.shown;
+  /** view: 화면에 보일 자리, shown: 바탕 그림(다른 자리·크기로 그린 것이면 늘리고 옮겨 겹쳐요) */
+  function draw(view, shown) {
     const S = canvas.width;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (!shown) {
-      g.fillStyle = '#9fc6dc';
-      g.fillRect(0, 0, S, S);
-      return;
-    }
-    const view = shown.view;
+    g.fillStyle = '#9fc6dc';
+    g.fillRect(0, 0, S, S);
+    if (!view) return;
     const pxm = S / (2 * view.radius); // 1 m가 몇 픽셀인지
     const X = (x) => ((x - view.cx) / (2 * view.radius) + 0.5) * S;
     const Y = (z) => ((z - view.cz) / (2 * view.radius) + 0.5) * S;
     const u = dpr; // 글자·선 굵기 기준(CSS 1px)
     g.imageSmoothingEnabled = true;
     g.imageSmoothingQuality = 'high';
-    g.drawImage(shown.img, 0, 0, S, S);
+    let cellPx = S / GRID;
+    if (shown) {
+      // 바탕 그림 가운데 화면에 들어오는 부분만 잘라 그려요(크게 확대해도 큰 그림을 만들지 않게).
+      const sv = shown.view, k = shown.img.width / (2 * sv.radius);
+      const x0 = Math.max(view.cx - view.radius, sv.cx - sv.radius), x1 = Math.min(view.cx + view.radius, sv.cx + sv.radius);
+      const z0 = Math.max(view.cz - view.radius, sv.cz - sv.radius), z1 = Math.min(view.cz + view.radius, sv.cz + sv.radius);
+      if (x1 > x0 && z1 > z0) {
+        g.drawImage(shown.img, (x0 - sv.cx + sv.radius) * k, (z0 - sv.cz + sv.radius) * k, (x1 - x0) * k, (z1 - z0) * k, X(x0), Y(z0), (x1 - x0) * pxm, (z1 - z0) * pxm);
+      }
+      cellPx = (2 * sv.radius * pxm) / GRID;
+    }
 
     const line = (pts, closed = false) => {
       g.beginPath();
@@ -344,7 +387,6 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     g.lineJoin = g.lineCap = 'round';
     // 작은 물길(천, 샛강): 바탕 그림의 점 간격으로는 안 보일 만큼 가늘 때만 선으로 그어요(넓으면 바탕 그림 그대로).
     g.strokeStyle = 'rgb(152,199,222)';
-    const cellPx = S / GRID;
     for (const r of feats.rivers) {
       if (r.han || r.width * pxm > 2.5 * cellPx) continue;
       g.lineWidth = Math.max(1.3 * u, r.width * pxm);
@@ -553,29 +595,121 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     g.restore();
   }
 
+  /** 지금 보일 자리와 그 바탕 그림 꾸러미 */
+  function current() {
+    if (free) return { e: freeEntry, view: free };
+    const e = entryFor(levelOf(level));
+    return { e, view: e.shown?.view ?? e.job?.view ?? null };
+  }
+  const vkey = (v) => (v ? `${v.cx.toFixed(1)},${v.cz.toFixed(1)},${v.radius.toFixed(1)}` : '-');
+
   function frame() {
     raf = 0;
     if (!isOpen) return;
-    const lv = levelOf(level);
-    const e = entryFor(lv);
-    const busy = work(e, BUDGET_MS);
-    wait.hidden = !!e.shown;
+    if (free && redrawAt && !touches.size && performance.now() >= redrawAt) {
+      redrawAt = 0;
+      startJob(freeEntry, free, free.cx, free.cz);
+    }
+    const { e, view } = current();
+    const busy = touches.size ? false : work(e, BUDGET_MS);
+    const img = e.shown ?? backdrop;
+    if (e.shown) backdrop = e.shown;
+    wait.hidden = !!img;
     const p = me();
     const b = ctx.boat?.state?.();
-    const key = `${level}|${e.shown?.view.cx},${e.shown?.view.cz}|${p.x.toFixed(1)},${p.z.toFixed(1)},${p.angle.toFixed(2)}|${b ? `${b.x.toFixed(1)},${b.z.toFixed(1)},${b.heading.toFixed(2)}` : ''}|${canvas.width}`;
+    const key = `${free ? 'f' : level}|${vkey(view)}|${vkey(img?.view)}|${p.x.toFixed(1)},${p.z.toFixed(1)},${p.angle.toFixed(2)}|${b ? `${b.x.toFixed(1)},${b.z.toFixed(1)},${b.heading.toFixed(2)}` : ''}|${canvas.width}`;
     if (busy || key !== lastKey) {
       lastKey = key;
-      draw(e);
+      draw(view, img);
     }
     raf = requestAnimationFrame(frame);
   }
 
   function setLevel(id) {
     level = levelOf(id).id;
+    free = null;
+    freeEntry.job = null;
+    redrawAt = 0;
     tabBtns.forEach((b, k) => b.classList.toggle('is-on', MAP_LEVELS[k].id === level));
     lastKey = '';
     if (isOpen && !raf) raf = requestAnimationFrame(frame);
   }
+
+  // ── 손으로 옮기기와 확대·축소
+  /** 지도를 v 자리로 옮겨요. 크기 단계에서 처음 움직이면 그때 보이던 그림을 바탕으로 이어받아요. */
+  function goFree(v) {
+    if (!free) {
+      freeEntry.shown = current().e.shown ?? backdrop;
+      tabBtns.forEach((b) => b.classList.remove('is-on'));
+    }
+    free = v;
+    freeEntry.job = null;
+    redrawAt = performance.now() + REDRAW_MS;
+    if (isOpen && !raf) raf = requestAnimationFrame(frame);
+  }
+  const frameEl = overlay.querySelector('.room-map-frame');
+  const rel = (e) => {
+    const r = canvas.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / Math.max(1, r.width), y: (e.clientY - r.top) / Math.max(1, r.height) };
+  };
+  /** 손가락 수가 바뀔 때마다 지금 자리에서 새로 시작해요. */
+  function begin() {
+    gesture = { view: free ?? current().view, pts: [...touches.values()].map((q) => ({ ...q })), moved: gesture?.moved ?? false };
+  }
+  frameEl.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!current().view) return;
+    try {
+      frameEl.setPointerCapture(e.pointerId);
+    } catch {}
+    touches.set(e.pointerId, rel(e));
+    begin();
+  });
+  frameEl.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId) || !gesture?.view) return;
+    e.preventDefault();
+    e.stopPropagation();
+    touches.set(e.pointerId, rel(e));
+    const pts = [...touches.values()], p0 = gesture.pts, base = gesture.view;
+    let next;
+    if (pts.length >= 2 && p0.length >= 2) {
+      const d0 = Math.hypot(p0[0].x - p0[1].x, p0[0].y - p0[1].y), d1 = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      const m0x = (p0[0].x + p0[1].x) / 2, m0y = (p0[0].y + p0[1].y) / 2;
+      const m1x = (pts[0].x + pts[1].x) / 2, m1y = (pts[0].y + pts[1].y) / 2;
+      if (!gesture.moved && Math.abs(d1 - d0) * size < 6 && Math.hypot(m1x - m0x, m1y - m0y) * size < 6) return;
+      // 두 손가락 가운데 밑의 땅이 손가락을 따라가게: 먼저 그 자리를 붙잡고 확대·축소한 뒤 가운데가 움직인 만큼 옮겨요.
+      const z = zoomView(base, d0 / Math.max(d1, 1e-3), m0x, m0y);
+      next = clampView({ cx: z.cx - (m1x - m0x) * 2 * z.radius, cz: z.cz - (m1y - m0y) * 2 * z.radius, radius: z.radius });
+    } else {
+      const dx = pts[0].x - p0[0].x, dy = pts[0].y - p0[0].y;
+      if (!gesture.moved && Math.hypot(dx, dy) * size < 6) return;
+      next = clampView({ cx: base.cx - dx * 2 * base.radius, cz: base.cz - dy * 2 * base.radius, radius: base.radius });
+    }
+    gesture.moved = true;
+    goFree(next);
+  });
+  const lift = (e) => {
+    if (!touches.delete(e.pointerId)) return;
+    e.stopPropagation();
+    if (touches.size) begin();
+    else gesture = null;
+    if (free) redrawAt = performance.now() + REDRAW_MS;
+  };
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) frameEl.addEventListener(t, lift);
+  frameEl.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const base = free ?? current().view;
+      if (!base) return;
+      const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1);
+      const p = rel(e);
+      goFree(zoomView(base, Math.exp(Math.max(-300, Math.min(300, dy)) * 0.0015), p.x, p.y));
+    },
+    { passive: false }
+  );
   function open(id) {
     if (id) level = levelOf(id).id;
     if (doc.pointerLockElement) doc.exitPointerLock?.();
@@ -633,10 +767,11 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     },
     /** 시험용: 지금 지도 상태 */
     info() {
-      const e = cache.get(level);
-      const view = e?.shown?.view ?? null;
+      const e = free ? freeEntry : cache.get(level);
+      const view = free ?? e?.shown?.view ?? null;
+      const ready = !!e?.shown && !e.job && !redrawAt && !touches.size;
       const p = me();
-      return { open: isOpen, level, ready: !!e?.shown, view, me: view ? toMapUV(view, p.x, p.z) : null, size, button: !!btn.isConnected };
+      return { open: isOpen, level, free: !!free, ready, view, me: view ? toMapUV(view, p.x, p.z) : null, size, button: !!btn.isConnected };
     },
   };
 }

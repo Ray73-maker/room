@@ -1,7 +1,7 @@
 // 지도(src/ui/map.js)의 좌표 바꾸기, 화살표 방향, 막대 자, 이름 목록
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toMapUV, headingOnMap, scaleBarMeters, mapFeatures, MAP_LEVELS } from '../src/ui/map.js';
+import { toMapUV, headingOnMap, scaleBarMeters, mapFeatures, MAP_LEVELS, zoomView, reliefFor } from '../src/ui/map.js';
 import { OUTSIDE } from '../src/layout.js';
 import { SITE } from '../src/sun.js';
 
@@ -36,4 +36,18 @@ test('지도 이름 목록: 한강, 여의도, 남산, 흙길, 선착장이 들�
   assert.ok(f.mountains.some((m) => m.name === '남산'));
   assert.ok(f.roads.length >= 7);
   assert.ok(f.landing && f.landing[0] < -5000, '여의도 선착장은 서쪽으로 수 km');
+});
+
+test('확대·축소: 손가락 밑의 땅은 그대로 남고, 반지름은 30 m~20 km 안이에요', () => {
+  const v = { cx: 100, cz: -200, radius: 1500 };
+  const z = zoomView(v, 0.5, 0.8, 0.3);
+  assert.equal(z.radius, 750);
+  const before = { x: v.cx + 0.3 * 2 * v.radius, z: v.cz - 0.2 * 2 * v.radius };
+  const uv = toMapUV(z, before.x, before.z);
+  assert.ok(Math.abs(uv.u - 0.8) < 1e-9 && Math.abs(uv.v - 0.3) < 1e-9);
+  assert.equal(zoomView(v, 1e-6).radius, 30);
+  assert.equal(zoomView(v, 1e6).radius, 20000);
+  // 높낮이 강조는 크기 단계와 맞고, 그 사이는 부드럽게 이어요.
+  for (const lv of MAP_LEVELS) assert.ok(Math.abs(reliefFor(lv.radius) - lv.relief) < 1e-9);
+  assert.ok(reliefFor(500) > MAP_LEVELS[0].relief && reliefFor(500) < MAP_LEVELS[1].relief);
 });
