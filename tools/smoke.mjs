@@ -80,7 +80,7 @@ try {
     await page.keyboard.up('KeyW');
     check('걸어가며 뛰어서 침대 위에 올라섬', up, `발 높이 ${(await page.evaluate(() => window.__room.player.feet)).toFixed(2)}`);
     await page.keyboard.down('KeyS');
-    const down = await until(page, () => window.__room.player.feet === 0 && !window.__room.player.airborne, null, 6000);
+    const down = await until(page, () => window.__room.player.feet === 0 && !window.__room.player.airborne, null, 15000); // 느린 시험 브라우저에서도 넉넉히
     await page.keyboard.up('KeyS');
     check('침대 밖으로 걸어 나가 바닥으로 내려옴', down);
     await setPose(page, { x: (bed.x0 + bed.x1) / 2, z: bed.z1 + 0.4, yaw: 0, pitch: 0 });
@@ -171,7 +171,8 @@ try {
     for (const key of ['KeyW', 'KeyD', 'KeyS', 'KeyA']) {
       const c0 = await chairAt();
       await page.keyboard.down(key);
-      await page.waitForTimeout(2000); // 느린 환경에서도 0.15 m 넘게 굴러가도록 넉넉히 눌러요
+      // 시험 브라우저는 초당 2~3장만 그려서(한 장 사이는 0.1초까지만 셈해요) 정해진 시간 대신 굴러갈 때까지 눌러요.
+      await until(page, (a) => { const g = window.__room.scene.getObjectByName(a.n); return Math.hypot(g.position.x - a.x, g.position.z - a.z) > 0.3; }, { n: ch.name, ...c0 }, 8000);
       await page.keyboard.up(key);
       await frames(page, 30);
       const c1 = await chairAt();
