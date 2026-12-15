@@ -6,6 +6,7 @@
 import { Quaternion, Vector3 } from 'three';
 import { createBody } from './body.js';
 import { applyPose } from './poses.js';
+import { orientHand, reachArm } from './reach.js';
 
 export function create(ctx) {
   const C = ctx.layout.CHARACTER;
@@ -36,6 +37,49 @@ export function create(ctx) {
   const anchor = new Vector3();
   const qYaw = new Quaternion(), up = new Vector3(0, 1, 0), eye = new Vector3(), delta = new Vector3();
   let first = true;
+
+  // 배에서 노 쥐기(2026-12-15 사용자 영상: 손이 노를 쥐지 않고 들려 있었어요). 두 손이 노 손잡이를 위에서 덮어
+  // 쥐고, 노를 저으면 팔이 손잡이를 따라 밀고 당겨요. 뒤를 돌아볼 만큼 윗몸이 비틀리면 손을 놓아요.
+  // 손의 처음 방향: 손가락은 아래팔에서 손목으로 가는 쪽, 손바닥은 몸 쪽(src/character/mannequin.js와 같아요).
+  const hands = [['R', 1], ['L', -1]].map(([n, sg]) => {
+    const finger = body.bones[`hand${n}`].position.clone().normalize();
+    const palm = new Vector3(finger.y * sg, -finger.x * sg, 0).normalize();
+    const bones = [body.bones[`upperArm${n}`], body.bones[`foreArm${n}`], body.bones[`hand${n}`]];
+    return { n, sg, finger, palm, bones, keep: bones.map(() => new Quaternion()), solved: bones.map(() => new Quaternion()) };
+  });
+  const GRIP_TILT = 0.6; // 손가락이 앞에서 아래로 기운 각(라디안). 손잡이를 위에서 덮어 앞쪽으로 감싸요.
+  const hR = new Vector3(), hL = new Vector3(), mid = new Vector3(), fwdV = new Vector3(), side = new Vector3();
+  const Fh = new Vector3(), Fv = new Vector3(), Nv = new Vector3(), target = new Vector3(), pole = new Vector3();
+  let gripW = 0;
+  function holdOars(grips, wgt) {
+    body.bones.upperArmR.getWorldPosition(hR);
+    body.bones.upperArmL.getWorldPosition(hL);
+    mid.addVectors(hR, hL).multiplyScalar(0.5);
+    side.subVectors(hR, hL).setY(0).normalize(); // 몸의 오른쪽
+    const h = ctx.boat.state().heading;
+    fwdV.set(-Math.sin(h), 0, -Math.cos(h));
+    const dR = target.subVectors(grips[0].pos, mid).dot(side), dL = target.subVectors(grips[1].pos, mid).dot(side);
+    const byHand = dR >= dL ? { R: grips[0], L: grips[1] } : { R: grips[1], L: grips[0] };
+    for (const H of hands) {
+      const g = byHand[H.n];
+      // 손가락: 손잡이에 수직으로 앞을 보다가 아래로 기울어요. 손바닥: 그에 수직으로 아래(조금 뒤)를 봐요.
+      Fh.copy(fwdV).addScaledVector(g.axis, -fwdV.dot(g.axis)).normalize();
+      Fv.copy(Fh).multiplyScalar(Math.cos(GRIP_TILT)).addScaledVector(up, -Math.sin(GRIP_TILT)).normalize();
+      Nv.copy(up).multiplyScalar(-Math.cos(GRIP_TILT)).addScaledVector(Fh, -Math.sin(GRIP_TILT)).normalize();
+      // 손목 자리: 손가락 뿌리가 손잡이 위에 오게(손바닥 두께와 손잡이 반지름만큼 위, 손바닥 길이만큼 뒤)
+      target.copy(g.pos).addScaledVector(Nv, -0.035).addScaledVector(Fv, -0.072);
+      // 팔꿈치는 아래·뒤로, 조금 바깥으로 굽어요(어깨 높이로 들리지 않게).
+      pole.copy(side).multiplyScalar(0.5 * H.sg).addScaledVector(up, -0.85).addScaledVector(fwdV, -0.4).normalize();
+      H.bones.forEach((b, i) => H.keep[i].copy(b.quaternion));
+      reachArm(H.bones[0], H.bones[1], H.bones[2], target, pole);
+      orientHand(H.bones[2], H.finger, H.palm, Fv, Nv);
+      if (wgt < 0.999) {
+        H.bones.forEach((b, i) => H.solved[i].copy(b.quaternion));
+        H.bones.forEach((b, i) => b.quaternion.copy(H.keep[i]).slerp(H.solved[i], wgt));
+        H.bones[0].updateWorldMatrix(false, true);
+      }
+    }
+  }
   // 배에 앉았을 때(몸이 이물 쪽에 묶여 있을 때): 고개가 먼저 HEAD_MAX까지 돌고, 남는 만큼 윗몸(허리·가슴)이 비틀어요.
   // 바로 뒤를 지나 계속 돌면 반대쪽으로 넘어가는데, 툭 튀지 않게 빠르게 따라가요.
   const HEAD_MAX = 1.3, SEAT_SWAP = Math.PI + 0.6;
@@ -160,9 +204,16 @@ export function create(ctx) {
       root.updateMatrixWorld(true);
       body.bones.head.localToWorld(eye.copy(body.eye));
       ctx.camera.position.copy(eye);
+      // 노 쥐기: 윗몸이 0.3에서 0.8 라디안 사이로 비틀리는 동안 손을 서서히 놓아요.
+      const grips = ctx.boat?.grips?.();
+      const tw = Math.min(1, Math.max(0, (Math.abs(torso) - 0.3) / 0.5));
+      const wantGrip = grips ? 1 - tw * tw * (3 - 2 * tw) : 0;
+      gripW += (wantGrip - gripW) * (1 - Math.exp(-dt * 8));
+      if (grips && gripW > 0.01) holdOars(grips, gripW);
     } else {
       seatPrev = null;
       seatNow = 0;
+      gripW = 0;
     }
     first = false;
   }

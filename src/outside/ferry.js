@@ -3,7 +3,7 @@
 // 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 잔교에서 range(m) 안의 물에서만 다니고,
 // 화면에 그려진 물가에 닿으면 멈춰요. 잔교나 뭍 가까이에서 「내리기」로 내려요.
 // 숫자는 src/layout.js의 OUTSIDE.ferry에 있어요.
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, CylinderGeometry, Group, Matrix4, Mesh, Object3D, Quaternion, Vector3 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { hullGeometry } from './pier.js';
 import { createWake } from './wake.js';
@@ -12,7 +12,7 @@ import { createStamina } from './stamina.js';
 // 나무 빛깔(무늬 없이 칠만 해요. 배는 움직여서, 땅에 붙은 무늬를 쓰면 무늬가 미끄러져 보여요)
 const PLAIN = MAT.metal;
 const HULL = 0x5f4c39, RAIL = 0x6e5944, THWART = 0x7a6650, FLOOR = 0x6a5846, FLOOR2 = 0x73604c, OAR = 0x8a7458;
-const DECK = 0x8b7860, POST = 0x4d4033, BEAM = 0x54463a;
+const DECK = 0x8b7860, POST = 0x4d4033, BEAM = 0x54463a, GRIP = 0x6b5640; // 손잡이는 손때가 묻어 조금 짙어요
 
 /**
  * 화면에 그려진 땅 그물눈(src/outside/terrain.js의 polarGrid)에서 (x, z)의 높이와 물 깊이를 읽어요.
@@ -163,22 +163,35 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
   }
   // 노걸이(놋좆): 양쪽 뱃전
   const lockT = F.seat.t + 0.12, lockX = (lockT * B.length) / 2, lockY = B.depth + lift + 0.05;
-  for (const s of [-1, 1]) bk.box(lockX - 0.04, lockX + 0.04, lockY - 0.05, lockY + 0.07, s * halfW(lockT) - 0.04, s * halfW(lockT) + 0.04, plain(POST));
+  for (const s of [-1, 1]) bk.box(lockX - 0.04, lockX + 0.04, lockY - 0.05, lockY + 0.13, s * halfW(lockT) - 0.04, s * halfW(lockT) + 0.04, plain(POST));
   const hullMesh = new Mesh(bk.build(), material);
 
-  // 노: 노걸이를 축으로 휘저어요. 모양은 축에서 바깥(s 쪽)으로 뻗고 끝이 물에 닿게 아래로 기울어요.
+  // 노: 노걸이를 축으로 휘저어요. 곧은 막대 하나가 축을 지나 바깥(s 쪽)으로 뻗고, 끝의 날이 물에 닿게
+  // 아래로 기울어요. 안쪽 끝은 둥근 손잡이이고, 손이 그 자리를 쥐어요(src/character/reach.js). 손잡이는
+  // 앉은 사람의 무릎 위로 지나가고, 손 조금 안쪽에서 끝나요(무릎을 뚫지 않게).
+  const SLOPE = 0.39; // 바깥으로 1 m 가면 내려가는 높이(m)
+  const onOar = (s, u, dy = 0) => new Vector3(0, -SLOPE * u + dy, s * u); // u: 축에서 바깥으로 잰 거리(안쪽은 -)
   const oars = [-1, 1].map((s) => {
     const ok = createBlocks();
-    ok.bar(new Vector3(0, 0.12, -s * 0.55), new Vector3(0, -0.5, s * 1.5), 0.045, 0.045, plain(OAR));
-    ok.bar(new Vector3(0, -0.36, s * 1.08), new Vector3(0, -0.55, s * 1.62), 0.15, 0.022, plain(OAR));
+    ok.bar(onOar(s, -0.35), onOar(s, 1.5), 0.042, 0.042, plain(OAR));
+    ok.bar(onOar(s, 1.08), onOar(s, 1.62), 0.15, 0.022, plain(OAR));
+    // 손잡이: 둥근 자루(지름 3.6 cm)
+    const a = onOar(s, -0.5), b = onOar(s, -0.33);
+    const cyl = new CylinderGeometry(0.018, 0.018, a.distanceTo(b), 10);
+    const turn = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    ok.geo(cyl, new Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), turn, new Vector3(1, 1, 1)), plain(GRIP));
     const m = new Mesh(ok.build(), material);
     const pivot = new Group();
-    pivot.position.set(lockX, lockY + 0.06, s * halfW(lockT));
+    pivot.position.set(lockX, lockY + 0.12, s * halfW(lockT));
     pivot.add(m);
     const tip = new Object3D(); // 노 날 끝(물에 들어가는지 봐요)
-    tip.position.set(0, -0.55, s * 1.62);
-    m.add(tip);
-    return { s, pivot, tip, at: new Vector3() };
+    tip.position.copy(onOar(s, 1.62));
+    const grip = new Object3D(); // 손이 쥐는 자리(손잡이 가운데)
+    grip.position.copy(onOar(s, -0.42));
+    m.add(tip, grip);
+    // 손잡이가 뻗은 쪽(안쪽을 향해요), 노 막대 자리에서
+    const axis = onOar(s, -1).sub(onOar(s, 0)).normalize();
+    return { s, pivot, mesh: m, tip, grip, axis, at: new Vector3() };
   });
 
   // 물결: 몸통이 물에 잠긴 곳(물낯 0 아래)의 길이와 폭을 알려 줘요.
@@ -388,8 +401,9 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
     for (const o of oars) {
       const sweep = 0.45 * (1 + 0.25 * state.hard) * Math.sin(state.phase) * state.row;
       const up = 0.1 * (1 - state.row) + (0.22 * Math.max(0, Math.cos(state.phase)) - 0.03) * state.row; // 저을 때는 날이 물에 잠겨요
-      // 돌 때는 한쪽은 앞으로, 다른 쪽은 뒤로 저어요.
-      const dir = state.w !== 0 && Math.abs(state.v) < 0.3 ? Math.sign(state.w) * o.s : 1;
+      // 곧게 갈 때는 두 노가 함께 앞뒤로 움직여요. 제자리에서 돌 때는 한쪽은 앞으로, 다른 쪽은 뒤로 저어요.
+      // (노는 양쪽이 서로 거울처럼 놓여서, 같은 쪽으로 움직이려면 돌리는 방향이 반대예요.)
+      const dir = state.w !== 0 && Math.abs(state.v) < 0.3 ? Math.sign(state.w) : o.s;
       o.pivot.rotation.set(-o.s * (up * (1 - k) + 0.3 * k), sweep * dir * (1 - k) + o.s * (Math.PI / 2 + 0.2) * k, 0, 'YXZ');
     }
     place();
@@ -408,6 +422,19 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
     }),
     /** 시험용: 힘을 정해요(0~1) */
     setStamina: (v) => stamina?.set(v),
+    /**
+     * 노 손잡이의 쥐는 자리(세상 좌표)와 손잡이가 뻗은 쪽(안쪽). 타고 있지 않으면 null이에요.
+     * 내 몸(src/character/self.js)이 두 손을 여기로 뻗어 노를 쥐어요.
+     */
+    grips() {
+      if (!state.riding) return null;
+      for (const o of oars) {
+        o.grip.getWorldPosition(o.gripAt || (o.gripAt = new Vector3()));
+        o.mesh.getWorldQuaternion(o.q || (o.q = new Quaternion()));
+        (o.axisAt || (o.axisAt = new Vector3())).copy(o.axis).applyQuaternion(o.q);
+      }
+      return oars.map((o) => ({ pos: o.gripAt, axis: o.axisAt }));
+    },
     /** 시험용: 물결 자국 점 수, 퍼지는 동그라미 수, 보이는지 */
     wake: () => wake?.info() ?? null,
     home,
