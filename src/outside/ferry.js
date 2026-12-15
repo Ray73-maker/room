@@ -7,6 +7,7 @@ import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, Vector
 import { createBlocks, look, MAT } from './blocks.js';
 import { hullGeometry } from './pier.js';
 import { createWake } from './wake.js';
+import { createStamina } from './stamina.js';
 
 // 나무 빛깔(무늬 없이 칠만 해요. 배는 움직여서, 땅에 붙은 무늬를 쓰면 무늬가 미끄러져 보여요)
 const PLAIN = MAT.metal;
@@ -205,7 +206,10 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
     z: B.at,
     heading: Math.PI, // 이물이 남쪽(강 쪽)을 봐요. 방향은 몸 방향(yaw)과 같은 꼴이에요(0이 북쪽, 늘면 왼쪽으로 돌아요).
     v: 0, w: 0, t: 0, phase: 0, row: 0, bob: 0, roll: 0, pitch: 0, riding: false, stow: 1,
+    sprint: false, hard: 0, // 힘껏 젓는 중인지, 노 젓는 박자를 올리는 정도(0~1, 부드럽게 따라가요)
   };
+  const SP = F.sprint ?? null;
+  const stamina = SP ? createStamina(SP) : null;
   const home = { x: state.x, z: state.z, heading: state.heading };
   const fwd = (h) => [-Math.sin(h), -Math.cos(h)];
   const right = (h) => [Math.cos(h), -Math.sin(h)];
@@ -270,10 +274,13 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
   const eyeY = () => waterAt(state.x, state.z) + state.bob + seatY + F.seat.eye;
 
   let leaveCheck = 0, canLeave = false;
-  function drive(dt, f, r, viewYaw) {
+  function drive(dt, f, r, viewYaw, hard = false) {
     // 노 젓기: 앞으로는 빠르게, 뒤로는 느리게. 손을 떼면 물의 저항으로 천천히 멈춰요(떠내려가지 않아요).
-    const target = f > 0 ? f * F.speed : f * F.back;
-    state.v += (target - state.v) * (1 - Math.exp(-dt * (f ? 0.9 : 0.6)));
+    // 힘껏 젓기: 앞으로 저을 때만, 힘이 남아 있는 동안 빨라져요(다 쓰면 숨을 고를 때까지 보통 빠르기).
+    state.sprint = stamina ? stamina.step(dt, hard && f > 0.3) : false;
+    state.hard += ((state.sprint ? 1 : 0) - state.hard) * (1 - Math.exp(-dt * 4));
+    const target = f > 0 ? f * (state.sprint ? SP.speed : F.speed) : f * F.back;
+    state.v += (target - state.v) * (1 - Math.exp(-dt * (f ? (state.sprint ? 1.3 : 0.9) : 0.6)));
     if (!f && Math.abs(state.v) < 0.01) state.v = 0;
     // 돌기: 한쪽 노만 저어 제자리에서도 돌 수 있어요. 오른쪽(D)이면 시계 방향(방향 값이 줄어요).
     const wt = -r * F.turn;
@@ -325,7 +332,10 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
     // 그보다 더 뒤를 보면 고개만 돌려요(몸이 시점을 따라 끝까지 돌지 않으면 내 등 안쪽이 보여서요).
     const view = viewYaw + dYaw - state.heading;
     const turn = Math.max(-1.4, Math.min(1.4, Math.atan2(Math.sin(view), Math.cos(view))));
-    return { x: p.x, z: p.z, eyeY: eyeY(), roll: state.roll * 0.7, bodyYaw: state.heading + turn, dYaw, canStand: canLeave };
+    return {
+      x: p.x, z: p.z, eyeY: eyeY(), roll: state.roll * 0.7, bodyYaw: state.heading + turn, dYaw, canStand: canLeave,
+      sprint: stamina ? { on: state.sprint, value: stamina.value, tired: stamina.tired } : null,
+    };
   }
 
   function board() {
@@ -367,12 +377,18 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
     // 노: 젓는 만큼 빠르게 휘젓고, 쉴 때는 날을 물 위로 들어 둬요.
     const rowing = state.riding ? Math.min(1, Math.abs(state.v) / F.speed + Math.abs(state.w) / F.turn) : 0;
     state.row += (rowing - state.row) * (1 - Math.exp(-dt * 3));
-    state.phase += dt * Math.PI * 2 * 0.55 * state.row;
+    state.phase += dt * Math.PI * 2 * 0.55 * state.row * (1 + 0.7 * state.hard); // 힘껏 저을 때는 박자가 빨라요
+    // 배에서 내려 있는 동안에도 힘은 다시 차요(타고 있을 때는 drive에서 셈해요).
+    if (!state.riding && stamina) {
+      stamina.step(dt, false);
+      state.sprint = false;
+      state.hard = 0;
+    }
     // 아무도 타지 않으면 노를 배 안으로 걷어 들여 뱃전을 따라 눕혀 둬요(잔교에 바짝 대어 두어서요).
     state.stow += ((state.riding ? 0 : 1) - state.stow) * (1 - Math.exp(-dt * 2.5));
     const k = state.stow;
     for (const o of oars) {
-      const sweep = 0.45 * Math.sin(state.phase) * state.row;
+      const sweep = 0.45 * (1 + 0.25 * state.hard) * Math.sin(state.phase) * state.row;
       const up = 0.1 * (1 - state.row) + (0.22 * Math.max(0, Math.cos(state.phase)) - 0.03) * state.row; // 저을 때는 날이 물에 잠겨요
       // 돌 때는 한쪽은 앞으로, 다른 쪽은 뒤로 저어요.
       const dir = state.w !== 0 && Math.abs(state.v) < 0.3 ? Math.sign(state.w) * o.s : 1;
@@ -388,7 +404,12 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
   update(0);
 
   const api = {
-    state: () => ({ x: state.x, z: state.z, heading: state.heading, v: state.v, riding: state.riding, canLeave }),
+    state: () => ({
+      x: state.x, z: state.z, heading: state.heading, v: state.v, riding: state.riding, canLeave,
+      sprint: state.sprint, stamina: stamina ? stamina.value : 1, tired: stamina ? stamina.tired : false,
+    }),
+    /** 시험용: 힘을 정해요(0~1) */
+    setStamina: (v) => stamina?.set(v),
     /** 시험용: 물결 자국 점 수, 퍼지는 동그라미 수, 보이는지 */
     wake: () => wake?.info() ?? null,
     home,

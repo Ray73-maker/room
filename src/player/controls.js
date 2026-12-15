@@ -88,6 +88,21 @@ export function createPlayer(ctx) {
   let runBtn = null;
   let stickEl = null;
   let moveLabel = null;
+  // 배에서 힘껏 저을 때 남은 힘을 보여 주는 막대(2026-12-15). 터치 화면은 이동 막대 아래 글 옆에, 컴퓨터는 아래 가운데에 떠요.
+  let staminaEl = null, staminaFill = null, staminaText = null, staminaKey = '';
+  function showStamina(sp) {
+    if (!staminaEl) { staminaKey = ''; return; }
+    const shown = !!sp && (sp.on || sp.value < 0.995);
+    const key = shown ? `${sp.on ? 1 : 0}${sp.tired ? 1 : 0}${Math.round(sp.value * 200)}` : '';
+    if (key === staminaKey) return;
+    staminaKey = key;
+    staminaEl.classList.toggle('is-shown', shown);
+    if (!shown) return;
+    staminaEl.classList.toggle('is-on', !!sp.on);
+    staminaEl.classList.toggle('is-tired', !!sp.tired);
+    staminaText.textContent = sp.tired ? '숨 고르는 중' : '힘';
+    staminaFill.style.transform = `scaleX(${sp.value.toFixed(3)})`;
+  }
   // 터치 기기면 화면 글을 숨겨도(hud=0) 왼쪽 아래를 끌어 걸을 수 있어요. 막대와 버튼은 글을 보일 때만 그려요.
   const touchDevice = typeof document !== 'undefined' && isTouchDevice() && !ctx.params.capture;
   const touchUi = touchDevice && ctx.params.hud !== false;
@@ -153,7 +168,16 @@ export function createPlayer(ctx) {
         { text: '일어나기', onPress: standUp },
       ];
     ctx.hud.setActions?.(list, 'rest');
-    if (moveLabel) moveLabel.textContent = !rest ? (crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기') : rest.kind === 'sit' ? rest.moveText || '앉음' : '누움';
+    refreshMoveLabel();
+  }
+
+  /** 이동 막대 아래 글: 걷기·달리기·수그려 걷기, 앉음·누움, 배에서는 노 젓기·힘껏 젓기 */
+  function refreshMoveLabel() {
+    if (!moveLabel) return;
+    const text = !rest ? (crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기')
+      : rest.kind !== 'sit' ? '누움' : rest.sprinting ? '힘껏 젓기' : rest.moveText || '앉음';
+    moveLabel.textContent = text;
+    moveLabel.classList.toggle('is-running', rest ? !!rest.sprinting : runOn && !crouching);
   }
 
   function beginRest(next) {
@@ -279,7 +303,7 @@ export function createPlayer(ctx) {
     },
     jump,
     setCrouch(on) { if (rest) return; crouching = !!on; if (crouching) runOn = false; refreshButtons(); },
-    setRun(on) { if (rest) return; runOn = !!on; if (runOn) crouching = false; refreshButtons(); },
+    setRun(on) { if (rest && !rest.drive) return; runOn = !!on; if (runOn) crouching = false; refreshButtons(); }, // 배에서는 힘껏 젓기
   };
 
   const active = () => api.enabled && !ctx.params.capture;
@@ -328,6 +352,7 @@ export function createPlayer(ctx) {
   }
 
   function update(dt) {
+    if (!rest?.drive && staminaKey) showStamina(null);
     if (!active()) { apply(); return; }
     if (rest) { updateRest(dt); return; }
     const { f, r } = wish();
@@ -409,7 +434,7 @@ export function createPlayer(ctx) {
     const { f, r } = wish();
     if (rest.kind === 'sit' && rest.drive) {
       // 배: 앞뒤로 노를 젓고 좌우로 돌아요. 배가 돌면 보는 쪽도 함께 돌아요.
-      const d = rest.drive(dt, f, r, pose.yaw);
+      const d = rest.drive(dt, f, r, pose.yaw, isRunning());
       rest.x = pose.x = d.x;
       rest.z = pose.z = d.z;
       rest.eyeY = d.eyeY;
@@ -417,6 +442,11 @@ export function createPlayer(ctx) {
       rest.bodyYaw = d.bodyYaw;
       pose.yaw += d.dYaw || 0;
       if (d.canStand !== rest.canStand) { rest.canStand = d.canStand; refreshRest(); }
+      // 힘껏 젓기: 글과 힘 막대를 바꾸고, 힘을 다 쓰면 「달리기」 버튼을 저절로 꺼요.
+      const sp = d.sprint ?? null;
+      if (!!sp?.on !== !!rest.sprinting) { rest.sprinting = !!sp?.on; refreshMoveLabel(); }
+      if (sp?.tired && runOn) { runOn = false; refreshButtons(); }
+      showStamina(sp);
     } else if (rest.kind === 'sit') {
       rest.onYaw?.(pose.yaw, dt);
       if (rest.roll) rollChair(dt, f, r);
@@ -444,6 +474,31 @@ export function createPlayer(ctx) {
   }
 
   if (ctx.params.capture || typeof document === 'undefined') return api;
+
+  // ── 힘 막대(배에서 힘껏 저을 때만 보여요)
+  {
+    const style = document.createElement('style');
+    style.textContent = `
+      .room-stamina { position: fixed; left: 50%; bottom: calc(78px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 6; display: none; align-items: center; gap: 7px; padding: 4px 10px; border-radius: 10px; background: rgba(20,22,26,0.42); color: #f4f3ef; font: 600 12px/1.2 -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif; pointer-events: none; white-space: nowrap; }
+      .room-stamina.is-shown { display: inline-flex; }
+      .room-stamina-bar { width: 92px; height: 6px; border-radius: 3px; background: rgba(255,255,255,0.22); overflow: hidden; }
+      .room-stamina-bar i { display: block; width: 100%; height: 100%; border-radius: 3px; background: rgba(244,243,239,0.92); transform-origin: left center; }
+      .room-stamina.is-on .room-stamina-bar i { background: rgba(255,205,96,0.95); }
+      .room-stamina.is-tired .room-stamina-bar i { background: rgba(232,124,104,0.92); }
+    `;
+    document.head.appendChild(style);
+    staminaEl = document.createElement('div');
+    staminaEl.className = 'room-stamina';
+    staminaEl.setAttribute('aria-hidden', 'true');
+    staminaText = document.createElement('span');
+    staminaText.textContent = '힘';
+    const bar = document.createElement('span');
+    bar.className = 'room-stamina-bar';
+    staminaFill = document.createElement('i');
+    bar.appendChild(staminaFill);
+    staminaEl.append(staminaText, bar);
+    (document.getElementById('ui') ?? document.body).appendChild(staminaEl);
+  }
 
   // ── 이동 막대 (터치 화면에서만, 왼쪽 아래에 늘 보여요)
   function drawStick() {
@@ -473,6 +528,13 @@ export function createPlayer(ctx) {
     if (moveLabel) {
       moveLabel.style.left = `${home.x}px`;
       moveLabel.style.top = `${home.y + STICK_RADIUS + 10}px`;
+      // 터치 화면: 힘 막대는 이동 막대 아래 글(「노 젓기」, 「힘껏 젓기」) 바로 오른쪽에 둬요.
+      if (staminaEl) {
+        staminaEl.style.left = `${home.x + 42}px`;
+        staminaEl.style.top = `${home.y + STICK_RADIUS + 9}px`;
+        staminaEl.style.bottom = 'auto';
+        staminaEl.style.transform = 'none';
+      }
     }
     drawStick();
   }
@@ -505,10 +567,7 @@ export function createPlayer(ctx) {
   function refreshButtons() {
     if (crouchBtn) crouchBtn.classList.toggle('is-on', crouching);
     if (runBtn) runBtn.classList.toggle('is-on', runOn);
-    if (moveLabel) {
-      moveLabel.textContent = crouching ? '수그려 걷기' : runOn ? '달리기' : '걷기';
-      moveLabel.classList.toggle('is-running', runOn && !crouching);
-    }
+    refreshMoveLabel();
     if (touchUi) drawStick();
   }
   if (touchUi) {

@@ -222,6 +222,20 @@ try {
   check('W로 노를 저어 강 쪽으로 나아감', rowed, `z ${b0.z.toFixed(2)}→${b1.z.toFixed(2)}`);
   const wk = await page.evaluate(() => window.__room.boat.wake());
   check('저어 가면 배 뒤에 물결 자국이 남음', !!wk && wk.visible && wk.trail > 2, JSON.stringify(wk));
+  // 힘껏 젓기(2026-12-15): Shift를 누른 채 저으면 빨라지고 힘이 줄어요. 다 쓰면 숨을 고르며 보통 빠르기로 돌아와요.
+  const rowSpeed = await page.evaluate(() => window.__room.layout.OUTSIDE.ferry.speed);
+  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('KeyW');
+  const fast = await until(page, (v0) => window.__room.boat.state().v > v0 + 0.6, rowSpeed, 30000);
+  const sp0 = await boatNow();
+  check('Shift를 누른 채 저으면 빨라짐(힘껏 젓기)', fast && sp0.sprint && sp0.stamina < 1, `v=${sp0.v.toFixed(2)} 힘=${sp0.stamina.toFixed(2)}`);
+  check('힘 막대가 보임', await page.evaluate(() => !!document.querySelector('.room-stamina.is-shown.is-on')));
+  const spent = await until(page, () => window.__room.boat.state().tired, null, 60000);
+  const slow = await until(page, (v0) => window.__room.boat.state().v < v0 + 0.15, rowSpeed, 40000);
+  const sp1 = await boatNow();
+  check('힘을 다 쓰면 숨을 고르며 보통 빠르기로 돌아옴', spent && slow && !sp1.sprint, `v=${sp1.v.toFixed(2)} 힘=${sp1.stamina.toFixed(2)} 숨=${sp1.tired}`);
+  await page.keyboard.up('KeyW');
+  await page.keyboard.up('ShiftLeft');
   await page.keyboard.down('KeyD');
   const turned = await until(page, (h0) => Math.abs(window.__room.boat.state().heading - h0) > 0.4, b1.heading, 20000);
   await page.keyboard.up('KeyD');
@@ -234,6 +248,9 @@ try {
   check('노를 놓으면 제자리에 멈춤', Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02, `${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
   await page.evaluate(() => { const b = window.__room.boat; b.moveTo(b.home.x, b.home.z, b.home.heading); });
   // 지도(2026-12-15): 오른쪽 위 버튼을 누르면 큰 지도가 뜨고 다 그려져요. 바깥을 누르면 닫히고, M으로 열고 Esc로 닫아요.
+  // 마우스가 3D 화면에 붙잡혀 있으면(포인터 잠금) 버튼을 누를 수 없어요. 실제처럼 먼저 풀고 눌러요.
+  await page.evaluate(() => document.exitPointerLock?.());
+  await until(page, () => !document.pointerLockElement, null, 3000);
   await page.click('.room-map-btn');
   check('지도 버튼을 누르면 지도가 열림', await until(page, () => window.__room.map?.isOpen === true, null, 5000));
   check('지도를 다 그림', await until(page, () => window.__room.map.info().ready, null, 90000), JSON.stringify(await page.evaluate(() => window.__room.map.info().view)));
