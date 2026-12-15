@@ -52,7 +52,10 @@ export function createBuilding(ctx, { material }) {
   for (const f of faces) {
     const at = f.at + f.out * clad;
     // 띠: [아래, 위, 안쪽 두께]. 방(3층) 높이에서는 방 벽 바깥에 마감만 덧대요.
-    const bands = [[soffit, 0, clad + 0.25], [0, ceilTop, clad], [ceilTop, parapetTop, clad + 0.2]];
+    // 방 바닥(높이 0)까지 오는 아래 띠는 바깥벽 속에서 끝나야 해요. 벽(T_EXT)보다 깊으면 윗면이 방 안으로 나와
+    // 방 바닥과 같은 높이에서 겹쳐, 아이패드에서 걸레받이 앞에 검은 점선이 보였어요(2026-12-15).
+    const sub = Math.min(0.25, e - 0.01);
+    const bands = [[soffit, 0, clad + sub], [0, ceilTop, clad], [ceilTop, parapetTop, clad + Math.min(0.2, e - 0.01)]];
     for (const [y0, y1, depth] of bands) {
       k.wall(f.axis, at, f.out, f.a0, f.a1, y0, y1, depth, f.holes.filter((h) => inBand(h, y0, y1)), concrete);
     }
