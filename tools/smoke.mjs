@@ -220,6 +220,8 @@ try {
   await page.keyboard.up('KeyW');
   const b1 = await boatNow();
   check('W로 노를 저어 강 쪽으로 나아감', rowed, `z ${b0.z.toFixed(2)}→${b1.z.toFixed(2)}`);
+  const wk = await page.evaluate(() => window.__room.boat.wake());
+  check('저어 가면 배 뒤에 물결 자국이 남음', !!wk && wk.visible && wk.trail > 2, JSON.stringify(wk));
   await page.keyboard.down('KeyD');
   const turned = await until(page, (h0) => Math.abs(window.__room.boat.state().heading - h0) > 0.4, b1.heading, 20000);
   await page.keyboard.up('KeyD');

@@ -3,9 +3,10 @@
 // 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 잔교에서 range(m) 안의 물에서만 다니고,
 // 화면에 그려진 물가에 닿으면 멈춰요. 잔교나 뭍 가까이에서 「내리기」로 내려요.
 // 숫자는 src/layout.js의 OUTSIDE.ferry에 있어요.
-import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Object3D, Vector3 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { hullGeometry } from './pier.js';
+import { createWake } from './wake.js';
 
 // 나무 빛깔(무늬 없이 칠만 해요. 배는 움직여서, 땅에 붙은 무늬를 쓰면 무늬가 미끄러져 보여요)
 const PLAIN = MAT.metal;
@@ -63,7 +64,7 @@ export function gridReader({ xs, zs, index, rings, segments, r0, radius, y, dept
  * @param {(x:number,z:number)=>boolean} opts.wetAt 지형 모형에서 물인지
  * @param {(x:number,z:number)=>({y:number,depth:number}|null)} opts.read 화면에 그려진 땅에서 읽기
  */
-export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) {
+export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, read }) {
   const F = ctx.layout.OUTSIDE.ferry;
   if (!F) return null;
   const W = F.width, x0 = F.x - W / 2, x1 = F.x + W / 2;
@@ -173,8 +174,23 @@ export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) 
     const pivot = new Group();
     pivot.position.set(lockX, lockY + 0.06, s * halfW(lockT));
     pivot.add(m);
-    return { s, pivot };
+    const tip = new Object3D(); // 노 날 끝(물에 들어가는지 봐요)
+    tip.position.set(0, -0.55, s * 1.62);
+    m.add(tip);
+    return { s, pivot, tip, at: new Vector3() };
   });
+
+  // 물결: 몸통이 물에 잠긴 곳(물낯 0 아래)의 길이와 폭을 알려 줘요.
+  const waterline = [];
+  for (let i = 0; i < hull.sec.length; i++) {
+    const S = hull.sec[i], yb = S[1][1] + lift, ys = S[0][1] + lift, wb = S[2][2], w = S[3][2], x = S[0][0];
+    if (i > 0) {
+      const P = hull.sec[i - 1], pyb = P[1][1] + lift;
+      if ((pyb < 0) !== (yb < 0)) { const f = pyb / (pyb - yb); waterline.push([P[0][0] + (x - P[0][0]) * f, P[2][2] + (wb - P[2][2]) * f]); }
+    }
+    if (yb < 0) waterline.push([x, wb + ((w - wb) * -yb) / (ys - yb)]);
+  }
+  const wake = foam && waterline.length > 1 ? createWake({ material: foam, waterAt, waterline }) : null;
 
   const boat = new Group();
   boat.name = 'outside-ferry-boat';
@@ -363,11 +379,18 @@ export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) 
       o.pivot.rotation.set(-o.s * (up * (1 - k) + 0.3 * k), sweep * dir * (1 - k) + o.s * (Math.PI / 2 + 0.2) * k, 0, 'YXZ');
     }
     place();
+    if (wake) {
+      boat.updateMatrixWorld(true);
+      for (const o of oars) o.tip.getWorldPosition(o.at);
+      wake.update(dt, { x: state.x, z: state.z, heading: state.heading, v: state.v, w: state.w, row: state.row, tips: oars.map((o) => o.at) });
+    }
   }
   update(0);
 
   const api = {
     state: () => ({ x: state.x, z: state.z, heading: state.heading, v: state.v, riding: state.riding, canLeave }),
+    /** 시험용: 물결 자국 점 수, 퍼지는 동그라미 수, 보이는지 */
+    wake: () => wake?.info() ?? null,
     home,
     deckTop,
     /** 시험용: 배를 정한 자리로 옮겨요(물이 아니면 그대로) */
@@ -381,6 +404,7 @@ export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) 
   return {
     pier,
     boat,
+    wake: wake?.mesh ?? null,
     update,
     // 뿌리 1 m는 땅에서 깔판 높이까지 완만한 비탈로 디뎌요(턱이 몇 cm라도 걸어서는 못 올라서서요).
     surfaces: [

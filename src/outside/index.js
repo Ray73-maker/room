@@ -151,10 +151,11 @@ export function create(ctx) {
       y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6],
     });
     const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
-    ferry = createFerry(ctx, { material: shading.facade, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read });
+    ferry = createFerry(ctx, { material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read });
     if (ferry) {
       group.add(ferry.pier);
       ctx.scene.add(ferry.boat);
+      if (ferry.wake) ctx.scene.add(ferry.wake);
       ctx.boat = ferry.api;
     }
   } catch (e) {

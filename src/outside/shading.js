@@ -338,6 +338,60 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// 물결 거품(배 자국, 이물 물결, 노가 만든 동그라미): 코드로 그린 무늬를 물낯 위에 반투명하게 얹어요.
+const FOAM_VERT = /* glsl */ `
+#include <common>
+attribute vec4 aFoam; // 무늬 좌표 x, y, 세기, 종류
+varying vec3 vWorld;
+varying vec2 vUv;
+varying float vA;
+varying float vKind;
+void main() {
+  vUv = aFoam.xy;
+  vA = aFoam.z;
+  vKind = aFoam.w;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const FOAM_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+varying vec3 vWorld;
+varying vec2 vUv;
+varying float vA;
+varying float vKind;
+void main() {
+  if (vA < 0.003) discard;
+  // 거품은 잘게 부서진 무늬예요: 큰 얼룩(뭉침)과 잔 얼룩(거품 알갱이)을 겹쳐요.
+  float n = vnoise(vWorld.xz * 3.0 + vec2(0.0, uTime * 0.15)) * 0.55 + vnoise(vWorld.xz * 11.0 - uTime * 0.12) * 0.45;
+  float fine = vnoise(vWorld.xz * 26.0 + uTime * 0.2);
+  float lace = smoothstep(0.38, 0.62, n * 0.7 + fine * 0.3);
+  float a;
+  if (vKind < 0.5) {
+    // 자국: 가로(-1~1) 가장자리 두 줄은 갈라지는 물결, 가운데는 흐트러진 거품
+    float x = abs(vUv.x);
+    float arms = smoothstep(0.6, 0.86, x) * (1.0 - smoothstep(0.88, 1.0, x));
+    float mid = 1.0 - smoothstep(0.0, 0.32, x);
+    a = arms * (0.35 + 0.65 * lace) * 0.95 + mid * 0.7 * lace;
+  } else if (vKind < 1.5) {
+    // 이물 물결: 몸통 곁(0)은 부서지는 물, 바깥(1)은 물마루
+    float x = vUv.x;
+    a = ((1.0 - smoothstep(0.0, 0.3, x)) * 0.8 + smoothstep(0.55, 0.85, x) * (1.0 - smoothstep(0.85, 1.0, x)) * 0.9)
+      * (1.0 - 0.45 * vUv.y) * (0.3 + 0.7 * lace);
+  } else {
+    // 동그라미: 바깥 테두리
+    float r = length(vUv);
+    a = smoothstep(0.7, 0.88, r) * (1.0 - smoothstep(0.88, 1.0, r)) * (0.45 + 0.55 * lace);
+  }
+  a *= vA;
+  if (a < 0.003) discard;
+  vec3 col = lightAt(vec3(0.0, 1.0, 0.0)) * 0.8;
+  gl_FragColor = vec4(aerial(col, length(vWorld - cameraPosition)), clamp(a, 0.0, 1.0));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 // 잎·잔가지·솔잎·버들가지 판: 그림 묶음(코드로 그림)에서 모양을 오려 내고, 철에 따라 색과 잎의 양이 바뀌어요.
 const CARD_VERT = /* glsl */ `
 #include <common>
@@ -608,6 +662,10 @@ export function createOutsideShading(hazeDist) {
     uWinPos: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
     uWinNrm: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
   }, { vertexColors: true });
+  const foam = make(FOAM_VERT, FOAM_FRAG, {}, {
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    side: DoubleSide, // 물결 판은 감는 방향이 섞여 있어서 양면으로 그려요(위에서만 보여요).
+  });
   const card = make(CARD_VERT, CARD_FRAG, {
     uAtlas: { value: null },
     uTwigColor: { value: new Color() },
@@ -682,5 +740,5 @@ export function createOutsideShading(hazeDist) {
       wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
     }
   }
-  return { terrain, bark, card, sky, facade, uniforms: u, update };
+  return { terrain, bark, card, sky, facade, foam, uniforms: u, update };
 }
