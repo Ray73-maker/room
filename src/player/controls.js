@@ -376,7 +376,27 @@ export function createPlayer(ctx) {
     rest.onMove?.(rest.x, rest.z);
   }
 
+  // 시야각을 정해요. 앉거나 눕거나 배에 타 있어도 돌아야 해서(배 위에서 망원경을 쓸 수 있게) update의 맨 앞에서 불러요.
+  // 화면 찍기에서는 찍는 자리가 시야각을 정하므로 건드리지 않아요.
+  function updateFov(dt) {
+    // 아이패드를 세로로 들면 가로 시야가 좁아져 답답해서, 가로 시야가 MIN_HFOV보다 좁아지지 않게 세로 시야를 넓혀요.
+    const fit = fovForAspect(baseFov, ctx.camera.aspect);
+    // 망원경(src/ui/telescope.js)을 켜면 배율만큼 시야를 좁혀 확대해요.
+    const zoom = ctx.telescope?.zoom ?? 1;
+    // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
+    const running = !rest && isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1;
+    const fovWanted = zoom > 1 ? zoomFov(fit, zoom) : fit + (running ? 5 : 0);
+    if (Math.abs(fovWanted - fovNow) > 0.02) {
+      fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 7));
+      ctx.camera.fov = fovNow;
+      ctx.camera.updateProjectionMatrix();
+    }
+    // 확대한 만큼 둘러보는 빠르기를 늦춰서, 손가락을 같은 만큼 끌면 화면 속 물체가 같은 만큼 움직여요.
+    lookFactor = Math.min(1, Math.tan((fovNow * Math.PI) / 360) / Math.tan((fit * Math.PI) / 360));
+  }
+
   function update(dt) {
+    if (!ctx.params.capture) updateFov(dt);
     if (!rest?.drive && staminaKey) showStamina(null);
     if (rest?.glide) glideSeat(dt);
     if (!active()) { apply(); return; }
@@ -431,21 +451,6 @@ export function createPlayer(ctx) {
     const targetEye = crouching ? CROUCH_EYE : P.eyeHeight;
     eye += (targetEye - eye) * (1 - Math.exp(-dt * 9));
     apply(dt);
-
-    // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
-    // 아이패드를 세로로 들면 가로 시야가 좁아져 답답해서, 가로 시야가 MIN_HFOV보다 좁아지지 않게 세로 시야를 넓혀요.
-    const fit = ctx.params.capture ? baseFov : fovForAspect(baseFov, ctx.camera.aspect);
-    // 망원경(src/ui/telescope.js)을 켜면 배율만큼 시야를 좁혀 확대해요.
-    const zoom = ctx.telescope?.zoom ?? 1;
-    const fovWanted =
-      zoom > 1 ? zoomFov(fit, zoom) : fit + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
-    if (Math.abs(fovWanted - fovNow) > 0.02) {
-      fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 7));
-      ctx.camera.fov = fovNow;
-      ctx.camera.updateProjectionMatrix();
-    }
-    // 확대한 만큼 둘러보는 빠르기를 늦춰서, 손가락을 같은 만큼 끌면 화면 속 물체가 같은 만큼 움직여요.
-    lookFactor = Math.min(1, Math.tan((fovNow * Math.PI) / 360) / Math.tan((fit * Math.PI) / 360));
 
     updateHover(dt);
 
