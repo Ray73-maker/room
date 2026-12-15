@@ -221,6 +221,7 @@ void main() {
 // 방 안 반사광 격자는 방 밖에 닿지 않아서, 바깥 물체처럼 해와 하늘빛에 등빛을 더해 그려요.
 // aMat.x: 재질(0 콘크리트, 1 나무, 2 짙은 쇠, 3 유리, 4 등, 5 계단실 벽, 6 계단실 바닥), aMat.y: 1이면 계단실 안
 export const FACADE_LAMPS = 12;
+export const FACADE_WINDOWS = 6; // 계단실 창(하늘빛이 드는 곳)
 const FACADE_VERT = /* glsl */ `
 #include <common>
 attribute vec2 aMat;
@@ -245,6 +246,9 @@ uniform vec4 uLampPos[LAMPS]; // 자리와 닿는 거리(w가 0이면 없는 등
 uniform vec4 uLampCol[LAMPS]; // 빛깔·세기, w가 1이면 계단실 안 등
 uniform float uLampOn; // 등이 켜진 정도(해가 지면 1)
 uniform float uGlow; // 아래층 창에 불이 켜진 정도
+#define WINS ${FACADE_WINDOWS}
+uniform vec4 uWinPos[WINS]; // 계단실 창(안쪽 면 가운데)과 넓이(w가 0이면 없는 창)
+uniform vec4 uWinNrm[WINS]; // 창이 안쪽으로 향하는 쪽(xyz)과 빛이 들어오는 정도(w: 나무 살에 가리면 줄어요)
 varying vec3 vColor;
 varying vec3 vN;
 varying vec3 vWorld;
@@ -256,12 +260,29 @@ vec3 lamps(vec3 n, bool inside) {
     vec4 p = uLampPos[i];
     vec4 c = uLampCol[i];
     if (p.w <= 0.0 || (c.w > 0.5) != inside) continue;
+    float on = inside ? 1.0 : uLampOn; // 계단실 등은 센서등처럼 낮에도 켜져 있어요(사람이 늘 지나가서요)
     vec3 d = p.xyz - vWorld;
     float r = length(d);
     float fall = clamp(1.0 - r / p.w, 0.0, 1.0);
-    sum += c.rgb * fall * fall * (0.2 + 0.8 * max(dot(n, d / max(r, 1e-3)), 0.0)) / (1.0 + r * r); // 등 바로 옆이 하얗게 넘치지 않게 부드럽게 줄어요
+    sum += on * c.rgb * fall * fall * (0.2 + 0.8 * max(dot(n, d / max(r, 1e-3)), 0.0)) / (1.0 + r * r); // 등 바로 옆이 하얗게 넘치지 않게 부드럽게 줄어요
   }
-  return sum * uLampOn;
+  return sum;
+}
+
+// 계단실 창으로 드는 하늘빛: 창을 하늘빛 판으로 보고, 창에 가깝고 창을 마주 보는 면일수록 밝아요.
+vec3 windows(vec3 n) {
+  float e = 0.0;
+  for (int i = 0; i < WINS; i++) {
+    vec4 p = uWinPos[i];
+    if (p.w <= 0.0) continue;
+    vec3 d = p.xyz - vWorld;
+    float r2 = dot(d, d);
+    vec3 l = d * inversesqrt(max(r2, 1e-4));
+    float cosE = max(dot(-l, uWinNrm[i].xyz), 0.0); // 창 앞쪽에 있는 정도
+    float cosR = max(dot(n, l), 0.0); // 면이 창을 바라보는 정도
+    e += uWinNrm[i].w * p.w * cosE * cosR / (r2 + 0.5 * p.w);
+  }
+  return uAmb * RECIPROCAL_PI * RECIPROCAL_PI * e;
 }
 
 void main() {
@@ -274,8 +295,9 @@ void main() {
   vec3 base = vColor;
   vec3 V = normalize(vWorld - cameraPosition);
   float dist = length(vWorld - cameraPosition);
-  // 계단실 안은 창으로 드는 하늘빛만 조금 받아요(해는 바로 들지 않아요).
-  vec3 light = inside ? uAmb * (0.15 + 0.05 * n.y) * RECIPROCAL_PI : lightAt(n);
+  // 계단실 안은 창으로 드는 하늘빛과 계단 등만 받아요(해는 바로 들지 않아요). 고르게 도는 빛은 조금뿐이라
+  // 창 둘레와 등 밑은 밝고 구석과 천장은 어두워요(고르게 밝으면 노출이 끌어올려 하얗게 떠 보여요).
+  vec3 light = inside ? uAmb * (0.03 + 0.012 * n.y) * RECIPROCAL_PI + windows(n) : lightAt(n);
   light += lamps(n, inside);
   vec3 col;
   if (m == 0.0) {
@@ -303,7 +325,7 @@ void main() {
     vec3 inner = base * uAmb * 0.12 + vec3(1.0, 0.66, 0.36) * 0.3 * lit * (0.6 + 0.4 * vnoise(uv * 1.3)); // 낮에는 어스름한 안쪽, 밤에는 불 켜진 방(고르지 않게)
     col = mix(inner, sky, clamp(0.18 + 0.82 * fr, 0.0, 1.0) * (1.0 - 0.6 * lit));
   } else if (m == 4.0) {
-    col = base * (0.2 * light + vec3(2.6, 2.0, 1.3) * uLampOn);
+    col = base * (0.2 * light + vec3(2.6, 2.0, 1.3) * (inside ? 1.0 : uLampOn)); // 계단실 등은 낮에도 켜져 있어요
   } else if (m == 6.0) {
     col = base * (0.93 + 0.07 * vnoise(uv * 23.0) + 0.05 * (hash12(floor(uv * 90.0)) - 0.5)) * light;
   } else if (m == 5.0) {
@@ -583,6 +605,8 @@ export function createOutsideShading(hazeDist) {
     uLampCol: { value: Array.from({ length: FACADE_LAMPS }, () => new Vector4()) },
     uLampOn: { value: 0 },
     uGlow: { value: 0 },
+    uWinPos: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
+    uWinNrm: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
   }, { vertexColors: true });
   const card = make(CARD_VERT, CARD_FRAG, {
     uAtlas: { value: null },

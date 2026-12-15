@@ -3,7 +3,7 @@
 // 아래층 계단참 → … → 1층 계단참. 1층 동쪽 벽의 유리문은 사람이 다가가면 저절로 열려요.
 // 치수는 src/layout.js의 BUILDING.core예요. 같은 자리에 층이 겹치므로, 걷는 높이는 디딤면 목록으로 넘겨요
 // (src/player/collision.js의 setOutside). 계단 위 걷는 높이는 디딤판 대신 매끈한 비탈이에요.
-import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 
 const CONCRETE = 0x8e8c87;
@@ -186,6 +186,35 @@ export function createStairwell(ctx, { material, terrainAt }) {
     group.add(new Mesh(f.build(), material));
   }
 
+  // ── 현관문 바깥 면: 문짝은 방 재질이라 방 안 빛을 받아 계단실에서 하얗게 떠 보여요.
+  // 계단실 빛을 받는 짙은 철판과 손잡이를 문짝 바깥에 덧대요(문짝과 함께 돌아요).
+  const doorPivot = door && ctx.scene.getObjectByName(door.name);
+  const leafMesh = doorPivot?.getObjectByName(`${door.name} 문짝`);
+  if (leafMesh) {
+    const rot = doorPivot.rotation.y;
+    doorPivot.rotation.y = 0;
+    doorPivot.updateMatrixWorld(true);
+    const bb = new Box3().setFromObject(leafMesh);
+    const p = doorPivot.getWorldPosition(new Vector3());
+    doorPivot.rotation.y = rot;
+    doorPivot.updateMatrixWorld(true);
+    const f = createBlocks();
+    const steel = look(MAT.metal, 0x5d5953, true), handle = look(MAT.metal, 0xb9b6b0, true);
+    const zf = bb.min.z - p.z; // 계단실(북쪽) 쪽 면
+    const xa = bb.min.x - p.x, xb = bb.max.x - p.x, ya = bb.min.y - p.y, yb = bb.max.y - p.y;
+    f.box(xa + 0.002, xb - 0.002, ya + 0.002, yb - 0.002, zf - 0.006, zf - 0.001, steel);
+    // 손잡이는 경첩 반대쪽 끝
+    const hx = Math.abs(xb) > Math.abs(xa) ? xb - 0.09 : xa + 0.09;
+    f.box(hx - 0.025, hx + 0.025, ya + 0.9, ya + 1.15, zf - 0.016, zf - 0.006, handle);
+    f.box(hx - (hx > 0 ? 0.13 : -0.01), hx + (hx > 0 ? 0.01 : 0.13), ya + 1.0, ya + 1.03, zf - 0.07, zf - 0.04, handle);
+    f.box(hx - 0.012, hx + 0.012, ya + 1.0, ya + 1.03, zf - 0.05, zf - 0.016, handle);
+    const face = new Mesh(f.build(), material);
+    face.name = '현관문 바깥 면';
+    face.userData.skipGI = true; // 방 안 빛 계산에는 끼지 않아요
+    face.userData.noAO = true;
+    doorPivot.add(face);
+  }
+
   // ── 1층 출입문: 유리 미닫이. 가까이 가면 벽 속으로 밀려 열려요.
   const leaf = new Group();
   {
@@ -239,6 +268,11 @@ export function createStairwell(ctx, { material, terrainAt }) {
     surfaces,
     solid: { x0: C.x0, x1: C.x1, z0: z0, z1 },
     lamps,
+    // 하늘빛이 드는 창: 북쪽 창(바깥에 나무 살이 있어 조금 가려요)과 1층 유리 출입문
+    windows: [
+      ...northHoles.map((h) => ({ x: (h.a0 + h.a1) / 2, y: (h.y0 + h.y1) / 2, z: zN, area: (h.a1 - h.a0) * (h.y1 - h.y0), normal: [0, 0, 1], open: 0.6 })),
+      { x: ix1, y: B.ground + ex.h / 2, z: (ex.z0 + ex.z1) / 2, area: (ex.z1 - ex.z0) * ex.h, normal: [-1, 0, 0], open: 1 },
+    ],
     update,
     levels: { top: levels[0], ground: B.ground, riser: r },
   };

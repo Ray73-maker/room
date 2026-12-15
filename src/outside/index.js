@@ -12,7 +12,7 @@ import { createPier } from './pier.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
 import { createFerry, gridReader } from './ferry.js';
-import { FACADE_LAMPS } from './shading.js';
+import { FACADE_LAMPS, FACADE_WINDOWS } from './shading.js';
 
 /**
  * 방이 든 건물을 물가에 세워요: 정한 창(OUTSIDE.riverInFront.window) 바깥벽에서 물까지 gap(m)이 되게 땅을 옮겨요.
@@ -179,6 +179,10 @@ export function create(ctx) {
     lamps.forEach((l, i) => {
       u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
       u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
+    });
+    (stairwell?.windows ?? []).slice(0, FACADE_WINDOWS).forEach((w, i) => {
+      u.uWinPos.value[i].set(w.x, w.y, w.z, w.area);
+      u.uWinNrm.value[i].set(w.normal[0], w.normal[1], w.normal[2], w.open);
     });
   }
 
