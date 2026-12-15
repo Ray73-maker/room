@@ -36,6 +36,11 @@ export function create(ctx) {
   const anchor = new Vector3();
   const qYaw = new Quaternion(), up = new Vector3(0, 1, 0), eye = new Vector3(), delta = new Vector3();
   let first = true;
+  // 배에 앉았을 때(몸이 이물 쪽에 묶여 있을 때): 고개가 먼저 HEAD_MAX까지 돌고, 남는 만큼 윗몸(허리·가슴)이 비틀어요.
+  // 바로 뒤를 지나 계속 돌면 반대쪽으로 넘어가는데, 툭 튀지 않게 빠르게 따라가요.
+  const HEAD_MAX = 1.3, SEAT_SWAP = Math.PI + 0.6;
+  let seatRel = 0, seatPrev = null, seatNow = 0;
+  const wrapA = (r) => Math.atan2(Math.sin(r), Math.cos(r));
   // 걷기: 지난 프레임 자리에서 빠르기를 재서 걸음 흔들림을 정해요.
   let lastX = null, lastZ = null, speed = 0, phase = 0;
   const walk = { phase: 0, amount: 0, run: 0 };
@@ -134,6 +139,30 @@ export function create(ctx) {
       const cam = ctx.camera.position;
       cam.x += (s.x + ox - cam.x) * (1 - a);
       cam.z += (s.z + oz - cam.z) * (1 - a);
+    }
+    // 배에 앉아 둘러볼 때: 다리와 엉덩이는 그대로 두고 고개와 윗몸만 돌려요. 몸은 고개를 똑바로 든 눈이
+    // 자리(카메라)에 오게 놓았으니, 돌린 뒤의 눈으로 카메라를 옮겨요(몸이 자리에서 미끄러지지 않게).
+    if (s.seatFixed && a > 0.5 && dt > 0) {
+      const raw = wrapA(ctx.player.getPose().yaw - s.yaw);
+      if (seatPrev === null) seatRel = raw;
+      else seatRel += wrapA(raw - seatPrev);
+      seatPrev = raw;
+      if (seatRel > SEAT_SWAP) seatRel -= Math.PI * 2;
+      if (seatRel < -SEAT_SWAP) seatRel += Math.PI * 2;
+      const want = Math.max(-Math.PI, Math.min(Math.PI, seatRel));
+      seatNow += (want - seatNow) * (1 - Math.exp(-dt * 14));
+      const head = Math.max(-HEAD_MAX, Math.min(HEAD_MAX, seatNow));
+      const torso = seatNow - head;
+      body.bones.neck.rotation.y += head * 0.4;
+      body.bones.head.rotation.y += head * 0.6;
+      body.bones.spine.rotation.y += torso * 0.4;
+      body.bones.chest.rotation.y += torso * 0.6;
+      root.updateMatrixWorld(true);
+      body.bones.head.localToWorld(eye.copy(body.eye));
+      ctx.camera.position.copy(eye);
+    } else {
+      seatPrev = null;
+      seatNow = 0;
     }
     first = false;
   }

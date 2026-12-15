@@ -276,6 +276,8 @@ export function createPlayer(ctx) {
         crouch: Math.max(0, Math.min(1, (P.eyeHeight - eye) / (P.eyeHeight - CROUCH_EYE))),
         lieBody: rest?.kind === 'lie' ? rest.body : null,
         headYaw: rest?.kind === 'lie' ? rest.headYaw : 0,
+        // 배처럼 몸이 앉은 방향에 묶여 있으면, 시선과 몸 방향의 차이만큼 고개와 윗몸이 돌아요.
+        seatFixed: rest?.kind === 'sit' && !!rest.seatFixed,
         headPitch: rest?.kind === 'lie' ? rest.headPitch : 0,
       };
     },
@@ -440,6 +442,7 @@ export function createPlayer(ctx) {
       rest.eyeY = d.eyeY;
       rest.camRoll = d.roll || 0;
       rest.bodyYaw = d.bodyYaw;
+      rest.seatFixed = !!d.seatFixed;
       pose.yaw += d.dYaw || 0;
       if (d.canStand !== rest.canStand) { rest.canStand = d.canStand; refreshRest(); }
       // 힘껏 젓기: 글과 힘 막대를 바꾸고, 힘을 다 쓰면 「달리기」 버튼을 저절로 꺼요.

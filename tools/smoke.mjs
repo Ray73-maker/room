@@ -241,7 +241,8 @@ try {
   await page.keyboard.up('KeyD');
   check('D로 뱃머리를 돌림', turned, `heading ${b1.heading.toFixed(2)}→${(await boatNow()).heading.toFixed(2)}`);
   // 노를 놓으면 물살에 떠내려가지 않고 제자리에 멈춰요(사용자가 정함).
-  await until(page, () => Math.abs(window.__room.boat.state().v) < 0.01, null, 20000);
+  // 힘껏 저은 뒤라 빨라서, 시험 브라우저(실제보다 느리게 흘러요)에서는 멈추기까지 오래 걸려요.
+  await until(page, () => Math.abs(window.__room.boat.state().v) < 0.01, null, 60000);
   const s0 = await boatNow();
   await sleep(1500);
   const s1 = await boatNow();

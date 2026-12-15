@@ -328,12 +328,10 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt, wetAt, re
       canLeave = landings(viewYaw).length > 0;
     }
     const p = seatPos();
-    // 몸은 가로 널빤지에 앉은 채 보는 쪽으로 돌아앉아요. 다리가 뱃전 밖으로 나가지 않게 이물 쪽에서 ±80°까지만 돌고,
-    // 그보다 더 뒤를 보면 고개만 돌려요(몸이 시점을 따라 끝까지 돌지 않으면 내 등 안쪽이 보여서요).
-    const view = viewYaw + dYaw - state.heading;
-    const turn = Math.max(-1.4, Math.min(1.4, Math.atan2(Math.sin(view), Math.cos(view))));
+    // 몸은 가로 널빤지에 이물 쪽을 보고 앉은 그대로예요(2026-12-15, 사용자 요청 「몸 전체가 아니라 머리만」).
+    // 둘러보면 고개가 먼저 돌고, 더 뒤를 보면 윗몸이 따라 비틀려요(다리와 엉덩이는 그대로, src/character/self.js).
     return {
-      x: p.x, z: p.z, eyeY: eyeY(), roll: state.roll * 0.7, bodyYaw: state.heading + turn, dYaw, canStand: canLeave,
+      x: p.x, z: p.z, eyeY: eyeY(), roll: state.roll * 0.7, bodyYaw: state.heading, seatFixed: true, dYaw, canStand: canLeave,
       sprint: stamina ? { on: state.sprint, value: stamina.value, tired: stamina.tired } : null,
     };
   }
