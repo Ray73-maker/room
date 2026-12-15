@@ -1,7 +1,7 @@
 // 대형마트의 겉모습(2026-12-15, 사용자가 초안 2번 「나무 지붕 시장 홀」을 고름. 구조와 층수는 맡김).
 // 매장은 한 층(높이 8 m)이고, 나무 지붕이 남쪽(정면)으로 6 m 나와 그 밑에 나무 기둥과 바깥 매대가 있어요.
 // 정면은 유리벽과 바람막이 출입구, 옆과 뒤는 콘크리트 받침에 나무 판 벽, 뒤(북쪽)에 짐 싣는 문,
-// 지붕 위 동쪽에 유리 온실이 있어요. 회사 이름이나 로고 없이 「대형마트」 글자만 달아요. 아직 안에는 들어갈 수 없어요.
+// 지붕 위 동쪽에 유리 온실이 있어요. 회사 이름이나 로고 없이 이름 「소담재」(OUTSIDE.mart.sign) 글자만 달아요. 아직 안에는 들어갈 수 없어요.
 // 거주지에서 1.3 km 떨어져 있어서, 화면에 그려지는 땅 그물눈(멀리서는 성겨요) 위에 앉혀요. 치수는 OUTSIDE.mart예요.
 import { BoxGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three';
 import { SITE } from '../sun.js';
@@ -184,7 +184,7 @@ export function createMart(ctx, { model, groundY, siteH, material, mesh = null, 
   group.add(body);
 
   // ── 간판: 정면 처마 끝(나무 턱 위가 아니라 지붕판 앞면)에 붙여요. 밤에는 은은하게 빛나요.
-  const signW = 16, signH = 1.0;
+  const signH = 1.0, signW = Math.max(6, [...M.sign].length * 2.6 + 2); // 글자 수에 맞춘 너비(m)
   const tex = signTexture(M.sign, 1024, Math.round((1024 * signH) / signW));
   const signMat = new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8 });
   const sign = new Mesh(new PlaneGeometry(signW, signH), signMat);
