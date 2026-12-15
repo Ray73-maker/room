@@ -304,6 +304,16 @@ export function createPlayer(ctx) {
       apply();
     },
     jump,
+    /**
+     * 앉은 채 의자를 (x, z)로 천천히 옮겨요(노트북을 쓸 때 책상 쪽으로 당겨 앉고, 다 쓰면 물러나요). 벽·가구는 보지 않으니
+     * 부르는 쪽이 갈 수 있는 자리를 정해요. 옮기기 전 자리를 돌려줘요(의자에 앉아 있지 않으면 null).
+     */
+    seatTo(x, z) {
+      if (rest?.kind !== 'sit' || rest.drive) return null;
+      const from = { x: rest.x, z: rest.z };
+      rest.glide = { x, z };
+      return from;
+    },
     setCrouch(on) { if (rest) return; crouching = !!on; if (crouching) runOn = false; refreshButtons(); },
     setRun(on) { if (rest && !rest.drive) return; runOn = !!on; if (runOn) crouching = false; refreshButtons(); }, // 배에서는 힘껏 젓기
   };
@@ -353,8 +363,19 @@ export function createPlayer(ctx) {
     return { f, r };
   }
 
+  // 앉은 채 의자를 정한 자리로 천천히 옮겨요(seatTo). 노트북을 쓰는 동안처럼 조작이 꺼져 있어도 움직여요.
+  function glideSeat(dt) {
+    const gl = rest.glide, dx = gl.x - rest.x, dz = gl.z - rest.z, d = Math.hypot(dx, dz);
+    const step = Math.min(d, dt * 0.6);
+    if (d < 1e-3) { delete rest.glide; return; }
+    rest.x = pose.x = rest.x + (dx / d) * step;
+    rest.z = pose.z = rest.z + (dz / d) * step;
+    rest.onMove?.(rest.x, rest.z);
+  }
+
   function update(dt) {
     if (!rest?.drive && staminaKey) showStamina(null);
+    if (rest?.glide) glideSeat(dt);
     if (!active()) { apply(); return; }
     if (rest) { updateRest(dt); return; }
     const { f, r } = wish();

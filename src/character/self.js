@@ -50,24 +50,27 @@ export function create(ctx) {
   const GRIP_TILT = 0.6; // 손가락이 앞에서 아래로 기운 각(라디안). 손잡이를 위에서 덮어 앞쪽으로 감싸요.
   const hR = new Vector3(), hL = new Vector3(), mid = new Vector3(), fwdV = new Vector3(), side = new Vector3();
   const Fh = new Vector3(), Fv = new Vector3(), Nv = new Vector3(), target = new Vector3(), pole = new Vector3();
-  let gripW = 0;
-  function holdOars(grips, wgt) {
+  let gripW = 0, keyW = 0;
+  const boatFwd = new Vector3(), kmid = new Vector3();
+  const KEY_TILT = 0.3, KEYS_REACH = 0.62; // 자판 칠 때 손가락 기울기, 어깨 가운데에서 자판까지 닿는 거리(m)
+  // 두 손으로 무언가를 쥐거나 짚어요(노 손잡이, 노트북 자판). grips: [{ pos, axis }](월드 좌표), fwd: 손가락이 향할 앞쪽,
+  // tilt: 손가락이 아래로 기우는 각도, palm: 손바닥에서 손목까지 높이, reach: 손바닥 길이(손목이 grip보다 뒤로 오는 만큼)
+  function holdAt(grips, wgt, fwd, tilt, palm, reach) {
     body.bones.upperArmR.getWorldPosition(hR);
     body.bones.upperArmL.getWorldPosition(hL);
     mid.addVectors(hR, hL).multiplyScalar(0.5);
     side.subVectors(hR, hL).setY(0).normalize(); // 몸의 오른쪽
-    const h = ctx.boat.state().heading;
-    fwdV.set(-Math.sin(h), 0, -Math.cos(h));
+    fwdV.copy(fwd);
     const dR = target.subVectors(grips[0].pos, mid).dot(side), dL = target.subVectors(grips[1].pos, mid).dot(side);
     const byHand = dR >= dL ? { R: grips[0], L: grips[1] } : { R: grips[1], L: grips[0] };
     for (const H of hands) {
       const g = byHand[H.n];
       // 손가락: 손잡이에 수직으로 앞을 보다가 아래로 기울어요. 손바닥: 그에 수직으로 아래(조금 뒤)를 봐요.
       Fh.copy(fwdV).addScaledVector(g.axis, -fwdV.dot(g.axis)).normalize();
-      Fv.copy(Fh).multiplyScalar(Math.cos(GRIP_TILT)).addScaledVector(up, -Math.sin(GRIP_TILT)).normalize();
-      Nv.copy(up).multiplyScalar(-Math.cos(GRIP_TILT)).addScaledVector(Fh, -Math.sin(GRIP_TILT)).normalize();
+      Fv.copy(Fh).multiplyScalar(Math.cos(tilt)).addScaledVector(up, -Math.sin(tilt)).normalize();
+      Nv.copy(up).multiplyScalar(-Math.cos(tilt)).addScaledVector(Fh, -Math.sin(tilt)).normalize();
       // 손목 자리: 손가락 뿌리가 손잡이 위에 오게(손바닥 두께와 손잡이 반지름만큼 위, 손바닥 길이만큼 뒤)
-      target.copy(g.pos).addScaledVector(Nv, -0.035).addScaledVector(Fv, -0.072);
+      target.copy(g.pos).addScaledVector(Nv, -palm).addScaledVector(Fv, -reach);
       // 팔꿈치는 아래·뒤로, 조금 바깥으로 굽어요(어깨 높이로 들리지 않게).
       pole.copy(side).multiplyScalar(0.5 * H.sg).addScaledVector(up, -0.85).addScaledVector(fwdV, -0.4).normalize();
       H.bones.forEach((b, i) => H.keep[i].copy(b.quaternion));
@@ -209,12 +212,28 @@ export function create(ctx) {
       const tw = Math.min(1, Math.max(0, (Math.abs(torso) - 0.3) / 0.5));
       const wantGrip = grips ? 1 - tw * tw * (3 - 2 * tw) : 0;
       gripW += (wantGrip - gripW) * (1 - Math.exp(-dt * 8));
-      if (grips && gripW > 0.01) holdOars(grips, gripW);
+      if (grips && gripW > 0.01) {
+        const h = ctx.boat.state().heading;
+        holdAt(grips, gripW, boatFwd.set(-Math.sin(h), 0, -Math.cos(h)), GRIP_TILT, 0.035, 0.072);
+      }
     } else {
       seatPrev = null;
       seatNow = 0;
       gripW = 0;
     }
+    // 노트북을 쓰는 동안 의자에 앉아 있고 자판이 몸 앞 손 닿는 곳에 있으면, 두 손을 자판에 올려요.
+    const kb = s.rest === 'sit' && !s.seatFixed && a > 0.5 ? ctx.laptop?.keys?.() : null;
+    let wantKeys = 0;
+    if (kb) {
+      body.bones.upperArmR.getWorldPosition(hR);
+      body.bones.upperArmL.getWorldPosition(hL);
+      mid.addVectors(hR, hL).multiplyScalar(0.5);
+      kmid.addVectors(kb.list[0].pos, kb.list[1].pos).multiplyScalar(0.5).sub(mid).setY(0);
+      const ahead = -Math.sin(s.yaw) * kmid.x - Math.cos(s.yaw) * kmid.z;
+      if (ahead > 0.12 && kmid.length() < KEYS_REACH) wantKeys = 1;
+    }
+    keyW += (wantKeys - keyW) * (dt > 0 ? 1 - Math.exp(-dt * 6) : 1);
+    if (kb && keyW > 0.01) holdAt(kb.list, keyW, kb.fwd, KEY_TILT, 0.03, 0.075);
     first = false;
   }
   update(0);

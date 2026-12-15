@@ -116,6 +116,10 @@ export function createNotes(storage) {
         return false;
       }
     },
+    /** 필기가 있는 쪽 번호들(작은 것부터). 노트북의 책 스캐너·책 → 문서 변환이 써요. */
+    pagesWithNotes(id) {
+      return Object.entries(book(id)).filter(([, list]) => list.length).map(([k]) => Number(k)).sort((a, b) => a - b);
+    },
     /** 그 책에 필기가 있는 쪽 수(시험용) */
     count(id) {
       return Object.values(book(id)).reduce((n, list) => n + list.length, 0);

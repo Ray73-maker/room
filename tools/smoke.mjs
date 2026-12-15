@@ -99,6 +99,63 @@ try {
     const eyeY = ch.seatH + ch.seatedEye;
     const sat = await until(page, (y) => window.__room.player.resting === 'sit' && Math.abs(window.__room.camera.position.y - y) < 0.03, eyeY, 8000);
     check('의자를 눌러 앉음', sat, `눈높이 ${(await pose(page)).y.toFixed(2)}`);
+    // 노트북(2026-12-15): 앉은 채 노트북 앞쪽을 보고 누르면 켜지고, 한 번 더 누르면 화면이 크게 떠요.
+    {
+      const lp = layout.FURNITURE.laptop, deskH = layout.FURNITURE.desk.h;
+      await page.evaluate((t) => {
+        const c = window.__room.camera.position;
+        const dx = t.x - c.x, dz = t.z - c.z, dy = t.y - c.y;
+        window.__room.player.look(Math.atan2(-dx, -dz), Math.atan2(dy, Math.hypot(dx, dz)));
+      }, { x: lp.x, y: deskH + 0.016, z: lp.z + lp.d / 2 - 0.04 });
+      await frames(page, 3);
+      await page.keyboard.press('KeyE');
+      const lit = await until(page, () => window.__room.laptop.on === true && window.__room.scene.getObjectByName('노트북 화면').visible, null, 5000);
+      check('노트북을 눌러 켬', lit);
+      await page.keyboard.press('KeyE');
+      check('켜진 노트북을 누르면 화면이 뜸', await until(page, () => window.__room.laptop.ui.isOpen && window.__room.player.enabled === false, null, 5000));
+      const keysGap = () => page.evaluate(() => {
+        const c = window.__room, k = c.laptop.keys();
+        if (!k) return null;
+        const out = [];
+        c.scene.traverse((o) => { if (o.isBone && (o.name === 'handR' || o.name === 'handL')) out.push(+Math.min(...k.list.map((q) => q.pos.distanceTo(o.getWorldPosition(c.camera.position.clone())))).toFixed(3)); });
+        return out;
+      });
+      const onKeys = await until(page, () => {
+        const c = window.__room, k = c.laptop.keys();
+        if (!k) return false;
+        let ok = 0;
+        c.scene.traverse((o) => { if (o.isBone && (o.name === 'handR' || o.name === 'handL') && Math.min(...k.list.map((q) => q.pos.distanceTo(o.getWorldPosition(c.camera.position.clone())))) < 0.13) ok++; });
+        return ok === 2;
+      }, null, 15000);
+      check('앉아서 노트북을 쓰면 두 손이 자판 위에 있음', onKeys, JSON.stringify(await keysGap()));
+      const p0 = await pose(page);
+      await page.click('[data-app=office]');
+      await page.click('[data-act=new-office]');
+      await page.click('.lt-body textarea');
+      await page.keyboard.type('wasd room 3');
+      check('오피스 문서에 자판으로 씀', await until(page, () => window.__room.laptop.store.allDocs('office')[0]?.text === 'wasd room 3', null, 5000));
+      const p1 = await pose(page);
+      check('글을 쓰는 동안 걷기 조작이 움직이지 않음', Math.hypot(p1.x - p0.x, p1.z - p0.z) < 0.01);
+      await page.click('[data-act=back]');
+      await page.click('[data-act=back]');
+      await page.click('[data-item=new-hand]');
+      const box = await page.locator('.lt-page canvas').boundingBox();
+      await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.3);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.35, { steps: 6 });
+      await page.mouse.up();
+      check('새 문서 작성에서 필기함', await page.evaluate(() => window.__room.laptop.store.allDocs('hand')[0]?.pages[0].length === 1));
+      await page.click('[data-act=back]');
+      await page.click('[data-item=new-file]');
+      check('새 파일을 만듦', await page.evaluate(() => window.__room.laptop.store.files().length === 2 && window.__room.laptop.ui.debug().view === 'file'));
+      await page.click('[data-act=back]');
+      await page.evaluate(() => { window.__opened = null; window.open = (u) => { window.__opened = u; return null; }; });
+      await page.click('[data-app=google]');
+      check('구글을 누르면 새 탭으로 엶', await page.evaluate(() => /google\.com/.test(window.__opened ?? '')));
+      await page.keyboard.press('Escape');
+      check('Esc로 노트북 화면을 닫음', await until(page, () => !window.__room.laptop.ui.isOpen && window.__room.player.enabled === true && window.__room.player.resting === 'sit', null, 5000));
+      await page.evaluate(() => { window.__room.laptop.setPower(false); localStorage.removeItem('room-laptop-v1'); });
+    }
     const chairYaw = () => page.evaluate((n) => window.__room.scene.getObjectByName(n).rotation.y, ch.name);
     const before = await chairYaw();
     await page.evaluate(() => window.__room.player.lookBy(-700, 0)); // 왼쪽으로 크게 돌아봐요
