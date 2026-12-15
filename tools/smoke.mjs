@@ -554,9 +554,17 @@ try {
   await exposureAt(middle);
   const dark = await around();
   check('불을 다 끈 밤의 방은 캄캄함', dark.high < 0.02 && dark.exposure < 2.6, show(dark));
+  // 등이 서서히 켜지고 꺼지는 동안에는 반사광을 매 장면 처음부터 다시 계산해요. 시험 브라우저는 느려서
+  // 그 전환이 몇 초씩 걸리기도 하니, 계산을 끝낸 뒤에도 다시 시작되지 않을 때까지 기다려요.
+  const settleGi = async () => {
+    for (let i = 0; i < 30; i++) {
+      await np.evaluate(() => window.__room.gi.finish());
+      await sleep(800);
+      if (await np.evaluate(() => window.__room.gi.pending === 0)) return;
+    }
+  };
   await lamps(true);
-  await sleep(1000);
-  await np.evaluate(() => window.__room.gi.finish());
+  await settleGi();
   await exposureAt(middle);
   const again = await around();
   check('다시 켜면 밝아짐', again.mid > 0.1 && Math.abs(again.mid - lit.mid) / lit.mid < 0.2, show(again));
@@ -565,8 +573,7 @@ try {
     for (const l of window.__room.layout.LIGHTS) window.__room.state.set(`light.${l.id}.on`, l.id === 'bed-ceiling');
     window.__room.invalidate('gi');
   });
-  await sleep(1000);
-  await np.evaluate(() => window.__room.gi.finish());
+  await settleGi();
   await exposureAt(middle);
   await sleep(3000);
   const nextDoor = await around();
