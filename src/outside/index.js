@@ -196,7 +196,7 @@ export function create(ctx) {
   }
   // ── 화면 오른쪽 위 지도 버튼과 큰 지도(2026-12-15). 같은 지형 모형으로 코드로 그려요.
   try {
-    const places = mart ? [{ name: O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
+    const places = mart ? [{ name: O.mart.name ?? O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
     if (flag) places.push({ name: '태극기', kind: 'flag', center: flag.at });
     ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places });
   } catch (e) {

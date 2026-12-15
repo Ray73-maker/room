@@ -25,6 +25,7 @@ import { createHud } from '../ui/hud.js';
 import { createCollision } from '../player/collision.js';
 import { createInteract } from '../interact/interact.js';
 import { createPlayer } from '../player/controls.js';
+import { createTelescope } from '../ui/telescope.js';
 
 /** 걸어 다닐 때의 세로 시야각(도). 좁은 방이라 조금 넓게 잡아요. */
 export const DEFAULT_FOV = 68;
@@ -85,6 +86,7 @@ export function createContext({ canvas, params }) {
     collision: null,
     interact: null,
     player: null,
+    telescope: null,
 
     versions,
 
@@ -135,6 +137,7 @@ export function createContext({ canvas, params }) {
   ctx.collision = createCollision(layout);
   ctx.interact = createInteract(ctx);
   ctx.player = createPlayer(ctx);
+  ctx.telescope = createTelescope(ctx); // 오른쪽 위 「망원경」 칸. 화면 찍기에서는 null(배율 1)
 
   return ctx;
 }

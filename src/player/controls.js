@@ -8,6 +8,7 @@
 //         스페이스·「일어나기」로 일어나요. 몸(src/character/self.js)이 자세를 따라가요. 움직임은 6단계에서 다듬어요.
 import { Euler, Matrix4, Quaternion, Vector3 } from 'three';
 import { isTouchDevice } from '../ui/hud.js';
+import { zoomFov } from '../ui/telescope.js';
 
 const CROUCH_EYE = 0.95;
 const JUMP_HEIGHT = 0.4;
@@ -59,6 +60,7 @@ export function createPlayer(ctx) {
   let crouching = false;
   let runOn = false; // 달리기 버튼으로 켠 상태
   let fovNow = ctx.camera.fov;
+  let lookFactor = 1; // 망원경으로 확대하면 1보다 작아져요
   const baseFov = ctx.camera.fov; // 가로 화면에서의 세로 시야각(도)
   // 발 높이(바닥 0)와 위아래 빠르기. 침대처럼 낮은 가구 위에 올라서 있으면 발이 그 윗면에 있어요.
   let feet = 0;
@@ -323,6 +325,7 @@ export function createPlayer(ctx) {
   const grab = (id) => { try { canvas.setPointerCapture(id); } catch { /* 괜찮아요 */ } };
 
   function look(dx, dy, scale) {
+    scale *= lookFactor;
     if (rest?.kind === 'lie') {
       rest.headYaw = Math.max(-LIE_YAW, Math.min(LIE_YAW, rest.headYaw - dx * scale));
       rest.headPitch = Math.max(-LIE_PITCH_DOWN, Math.min(LIE_PITCH_UP, rest.headPitch - dy * scale));
@@ -432,12 +435,17 @@ export function createPlayer(ctx) {
     // 달리는 동안에는 시야가 살짝 넓어져서 빠르게 움직이는 느낌이 나요.
     // 아이패드를 세로로 들면 가로 시야가 좁아져 답답해서, 가로 시야가 MIN_HFOV보다 좁아지지 않게 세로 시야를 넓혀요.
     const fit = ctx.params.capture ? baseFov : fovForAspect(baseFov, ctx.camera.aspect);
-    const fovWanted = fit + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
+    // 망원경(src/ui/telescope.js)을 켜면 배율만큼 시야를 좁혀 확대해요.
+    const zoom = ctx.telescope?.zoom ?? 1;
+    const fovWanted =
+      zoom > 1 ? zoomFov(fit, zoom) : fit + (isRunning() && Math.hypot(vel.x, vel.z) > P.walkSpeed * 1.1 ? 5 : 0);
     if (Math.abs(fovWanted - fovNow) > 0.02) {
-      fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 6));
+      fovNow += (fovWanted - fovNow) * (1 - Math.exp(-dt * 7));
       ctx.camera.fov = fovNow;
       ctx.camera.updateProjectionMatrix();
     }
+    // 확대한 만큼 둘러보는 빠르기를 늦춰서, 손가락을 같은 만큼 끌면 화면 속 물체가 같은 만큼 움직여요.
+    lookFactor = Math.min(1, Math.tan((fovNow * Math.PI) / 360) / Math.tan((fit * Math.PI) / 360));
 
     updateHover(dt);
 

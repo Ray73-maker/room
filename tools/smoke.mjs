@@ -374,6 +374,15 @@ try {
   const mOpen = await until(page, () => window.__room.map.isOpen === true, null, 5000);
   await page.keyboard.press('Escape');
   check('M으로 열고 Esc로 닫힘', mOpen && (await until(page, () => window.__room.map.isOpen === false, null, 5000)));
+  // 망원경(2026-12-15): 오른쪽 위 칸을 누르면 시야가 좁아져 확대되고, 배율 칸으로 배율을 바꾸고, Z로 꺼요.
+  const fit0 = await page.evaluate(() => window.__room.camera.fov);
+  await page.click('.room-scope-btn');
+  const scope4 = await until(page, (f) => { const i = window.__room.telescope.info(); return i.on && i.zoom === 4 && window.__room.camera.fov < f / 3.2; }, fit0, 20000);
+  check('망원경 칸을 누르면 4배로 확대됨', scope4, `${fit0.toFixed(1)}° → ${(await page.evaluate(() => window.__room.camera.fov)).toFixed(1)}°`);
+  await page.click('.room-scope-zoom button[data-zoom="16"]');
+  check('배율 칸을 눌러 16배로 바꿈', await until(page, (f) => window.__room.telescope.info().zoom === 16 && window.__room.camera.fov < f / 12, fit0, 20000));
+  await page.keyboard.press('KeyZ');
+  check('Z로 끄면 시야가 돌아옴', await until(page, (f) => !window.__room.telescope.info().on && Math.abs(window.__room.camera.fov - f) < 0.5, fit0, 20000));
   // 열린 문짝은 경첩 쪽(서쪽) 벽에 붙어 있어요. 그쪽을 보고 눌러 닫아요.
   await setPose(page, { x: 1.0, z: 0.5, yaw: Math.PI / 2, pitch: -0.2 });
   await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);

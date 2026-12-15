@@ -1,7 +1,7 @@
 // 대형마트의 겉모습(2026-12-15, 사용자가 초안 2번 「나무 지붕 시장 홀」을 고름. 구조와 층수는 맡김).
 // 매장은 한 층(높이 8 m)이고, 나무 지붕이 남쪽(정면)으로 6 m 나와 그 밑에 나무 기둥과 바깥 매대가 있어요.
 // 정면은 유리벽과 바람막이 출입구, 옆과 뒤는 콘크리트 받침에 나무 판 벽, 뒤(북쪽)에 짐 싣는 문,
-// 지붕 위 동쪽에 유리 온실이 있어요. 회사 이름이나 로고 없이 이름 「소담재」(OUTSIDE.mart.sign) 글자만 달아요. 아직 안에는 들어갈 수 없어요.
+// 지붕 위 동쪽에 유리 온실이 있어요. 회사 이름이나 로고 없이 이름(OUTSIDE.mart.sign, 지금은 라틴어 INITIUM) 글자만 달아요. 아직 안에는 들어갈 수 없어요.
 // 거주지에서 1.3 km 떨어져 있어서, 화면에 그려지는 땅 그물눈(멀리서는 성겨요) 위에 앉혀요. 치수는 OUTSIDE.mart예요.
 import { BoxGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three';
 import { SITE } from '../sun.js';
@@ -14,6 +14,24 @@ const METAL = 0x3c3f42, GLASS = 0x2c3236;
 const PRODUCE = [0xd0702a, 0x6f9a3a, 0xb8352c, 0xd9b23a, 0x8a5a9a];
 
 /** 간판 글자 그림: 짙은 나무 바탕에 밝은 글자예요. */
+// 간판 글자. 로마자(지금은 라틴어 INITIUM)는 옛 비석에 새긴 대문자처럼 세리프 글꼴로 넉넉히 띄워 쓰고,
+// 한글이면 굵은 고딕으로 써요.
+const LATIN = /^[\x20-\x7e]+$/;
+const signFont = (text, px) =>
+  LATIN.test(text)
+    ? `600 ${px}px "Times New Roman", Georgia, "Liberation Serif", "DejaVu Serif", serif`
+    : `700 ${px}px "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif`;
+const spacingOf = (text) => (LATIN.test(text) ? 0.32 : 0.08); // 글자 사이(글자 크기에 대한 비율)
+const LETTER = 0.62; // 글자 크기(간판 높이에 대한 비율)
+
+/** 글자 줄의 너비(글자 크기를 1로 볼 때) */
+function textEm(text) {
+  const g = document.createElement('canvas').getContext('2d');
+  g.font = signFont(text, 100);
+  const chars = [...text];
+  return chars.reduce((s, ch) => s + g.measureText(ch).width / 100, 0) + spacingOf(text) * (chars.length - 1);
+}
+
 function signTexture(text, wPx, hPx) {
   const c = document.createElement('canvas');
   c.width = wPx;
@@ -21,11 +39,24 @@ function signTexture(text, wPx, hPx) {
   const g = c.getContext('2d');
   g.fillStyle = '#3a2716';
   g.fillRect(0, 0, wPx, hPx);
+  // 현판처럼 안쪽에 가는 테두리
+  g.strokeStyle = 'rgba(255, 238, 205, 0.35)';
+  g.lineWidth = Math.max(1, hPx * 0.03);
+  const m = hPx * 0.1;
+  g.strokeRect(m, m, wPx - 2 * m, hPx - 2 * m);
   g.fillStyle = '#fff6e4';
-  g.font = `700 ${Math.round(hPx * 0.66)}px "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif`;
-  g.textAlign = 'center';
+  const px = Math.round(hPx * LETTER);
+  g.font = signFont(text, px);
+  g.textAlign = 'left';
   g.textBaseline = 'middle';
-  g.fillText(text, wPx / 2, hPx * 0.54);
+  const chars = [...text];
+  const sp = spacingOf(text) * px;
+  const widths = chars.map((ch) => g.measureText(ch).width);
+  let x = (wPx - (widths.reduce((s, w) => s + w, 0) + sp * (chars.length - 1))) / 2;
+  chars.forEach((ch, i) => {
+    g.fillText(ch, x, hPx * 0.54);
+    x += widths[i] + sp;
+  });
   const t = new CanvasTexture(c);
   t.colorSpace = SRGBColorSpace;
   t.anisotropy = 4;
@@ -184,7 +215,7 @@ export function createMart(ctx, { model, groundY, siteH, material, mesh = null, 
   group.add(body);
 
   // ── 간판: 정면 처마 끝(나무 턱 위가 아니라 지붕판 앞면)에 붙여요. 밤에는 은은하게 빛나요.
-  const signH = 1.0, signW = Math.max(6, [...M.sign].length * 2.6 + 2); // 글자 수에 맞춘 너비(m)
+  const signH = 1.0, signW = Math.max(6, textEm(M.sign) * LETTER * signH + 3.2); // 글자 줄 너비에 양옆 여백 1.6 m씩
   const tex = signTexture(M.sign, 1024, Math.round((1024 * signH) / signW));
   const signMat = new MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.8 });
   const sign = new Mesh(new PlaneGeometry(signW, signH), signMat);
