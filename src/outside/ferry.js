@@ -3,13 +3,13 @@
 // 노를 젓지 않으면 천천히 멈춰서 제자리에 떠 있어요(사용자가 고름). 잔교에서 range(m) 안의 물에서만 다니고,
 // 화면에 그려진 물가에 닿으면 멈춰요. 잔교나 뭍 가까이에서 「내리기」로 내려요.
 // 숫자는 src/layout.js의 OUTSIDE.ferry에 있어요.
-import { Group, Matrix4, Mesh, Vector3 } from 'three';
+import { BufferAttribute, BufferGeometry, Group, Matrix4, Mesh, Vector3 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { hullGeometry } from './pier.js';
 
 // 나무 빛깔(무늬 없이 칠만 해요. 배는 움직여서, 땅에 붙은 무늬를 쓰면 무늬가 미끄러져 보여요)
 const PLAIN = MAT.metal;
-const HULL = 0x5f4c39, RAIL = 0x6e5944, THWART = 0x7a6650, FLOOR = 0x6a5846, OAR = 0x8a7458;
+const HULL = 0x5f4c39, RAIL = 0x6e5944, THWART = 0x7a6650, FLOOR = 0x6a5846, FLOOR2 = 0x73604c, OAR = 0x8a7458;
 const DECK = 0x8b7860, POST = 0x4d4033, BEAM = 0x54463a;
 
 /**
@@ -116,16 +116,48 @@ export function createFerry(ctx, { material, terrainAt, waterAt, wetAt, read }) 
     }
   }
   const halfW = (t) => (B.beam / 2) * (1 - 0.42 * Math.abs(t) ** 3);
-  const seatY = B.depth - 0.16 + lift;
+  const seatY = B.depth - 0.12 + lift;
   // 가로 앉을깨 두 개(사람이 앉는 것은 고물 쪽)
   for (const t of [F.seat.t, 0.45]) {
     const w = halfW(t) - 0.04, x = (t * B.length) / 2;
     bk.box(x - 0.13, x + 0.13, seatY - 0.04, seatY, -w, w, plain(THWART));
   }
-  // 바닥 널: 물낯보다 조금 위에 깔아서 배 안으로 물낯이 비치지 않게 가려요.
+  // 바닥 널: 몸통 안쪽을 꼭 맞게 덮어서 배 안으로 물낯이 비치지 않게 해요.
+  // 배가 출렁이고(3 cm) 옆·앞뒤로 기울어도(1.5 cm, 3.5 cm) 물낯이 올라오지 않는 높이(물낯 위 8 cm)에 깔고,
+  // 몸통 바닥이 그보다 높아지는 이물·고물 끝까지 이어요. 널 다섯 장은 색을 조금씩 달리해요.
   {
-    const w = halfW(0.62) * 0.72 * 0.95;
-    bk.box((-0.62 * B.length) / 2, (0.62 * B.length) / 2, 0.02, 0.05, -w, w, plain(FLOOR));
+    const floorY = 0.08;
+    const at = (i) => { const S = hull.sec[i]; return { x: S[0][0], yb: S[1][1] + lift, ys: S[0][1] + lift, wb: S[2][2], w: S[3][2] }; };
+    const lerp = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, yb: a.yb + (b.yb - a.yb) * f, ys: a.ys + (b.ys - a.ys) * f, wb: a.wb + (b.wb - a.wb) * f, w: a.w + (b.w - a.w) * f });
+    const half = (q) => (q.wb + ((q.w - q.wb) * (floorY - q.yb)) / (q.ys - q.yb)) - 0.008; // 그 높이에서 몸통 안쪽 반폭
+    const pts = [];
+    for (let i = 0; i < hull.sec.length - 1; i++) {
+      const a = at(i), b = at(i + 1);
+      for (let k = 0; k < 4; k++) {
+        const q = lerp(a, b, k / 4), r = lerp(a, b, (k + 1) / 4);
+        if (q.yb <= floorY) pts.push(q);
+        if ((q.yb <= floorY) !== (r.yb <= floorY)) pts.push(lerp(q, r, (floorY - q.yb) / (r.yb - q.yb))); // 몸통 바닥과 만나는 곳
+      }
+    }
+    const last = at(hull.sec.length - 1);
+    if (last.yb <= floorY) pts.push(last);
+    const planks = 5;
+    for (let j = 0; j < planks; j++) {
+      const s0 = -1 + (2 * j) / planks, s1 = -1 + (2 * (j + 1)) / planks;
+      const pos = [];
+      for (let k = 0; k < pts.length - 1; k++) {
+        const p = pts[k], q = pts[k + 1];
+        if (q.x - p.x < 1e-5) continue;
+        const hp = Math.max(0, half(p)), hq = Math.max(0, half(q));
+        const A = [p.x, floorY, s0 * hp], Bv = [p.x, floorY, s1 * hp], Cv = [q.x, floorY, s1 * hq], Dv = [q.x, floorY, s0 * hq];
+        pos.push(...A, ...Bv, ...Cv, ...A, ...Cv, ...Dv);
+      }
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(pos.length).map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+      bk.geo(g, null, plain(j % 2 ? FLOOR2 : FLOOR));
+      g.dispose();
+    }
   }
   // 노걸이(놋좆): 양쪽 뱃전
   const lockT = F.seat.t + 0.12, lockX = (lockT * B.length) / 2, lockY = B.depth + lift + 0.05;
