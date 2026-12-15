@@ -5,7 +5,11 @@
 //  - 괘 길이 = 세로의 1/4, 효 너비 = 세로의 1/24, 효 사이와 끊어진 효의 틈 = 세로의 1/48, 괘는 태극 원에서 세로의 1/8 떨어져요.
 // 기는 늘 동쪽으로 날려요. 서울은 대부분 남산의 북쪽과 남쪽에 있어서, 깃면이 남북을 바라봐야 어디서든 넓게 보여요.
 // 펄럭이는 빠르기와 크기는 실제 날씨의 바람 세기를 따라요. 밤에는 아래에서 조명을 비춰 어두워도 보여요.
-import { CanvasTexture, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, PlaneGeometry, SRGBColorSpace, ShaderMaterial, SphereGeometry, Vector2, Vector3 } from 'three';
+// 계양대는 두바이 시티타워(여섯 동이 감아 오르며 하나로 모이고 꼭대기에 뾰족탑이 선 2.4 km 구상 건물)에서 착안했어요
+// (2026-12-15, 사용자 요청): 여섯 기둥이 육각 받침에서 비틀려 감아 오르며 가늘어져 한 점으로 모이고, 높이마다 육각 고리가
+// 기둥들을 묶어요. 모인 곳 위로 뾰족탑이 서서 깃대가 돼요. 밤에는 고리 둘레의 띠등이 켜져요(OUTSIDE.flag.tower).
+// 가장 얇은 곳도 엘리베이터 한 대가 들어갈 굵기예요(사용자 요청): 승강로 안쪽 2 m에 벽 0.3 m씩, 지름 2.6 m 이상(tower.minThick).
+import { CanvasTexture, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh, PlaneGeometry, Quaternion, SRGBColorSpace, ShaderMaterial, SphereGeometry, Vector2, Vector3 } from 'three';
 import { SITE } from '../sun.js';
 import { toLocal } from './terrain.js';
 import { createBlocks, look, MAT } from './blocks.js';
@@ -43,6 +47,25 @@ export function taegukLayout(H) {
       bars: bars.map((solid, k) => ({ r0: start + k * (width + gap), r1: start + k * (width + gap) + width, solid })),
     })),
   };
+}
+
+/**
+ * 계양대 기둥 여섯 개가 지나는 점들(높이 0~1의 t마다). 받침에서 넓게 벌어져 있다가 비틀려 감아 오르며 모여요.
+ * @returns {number[][][]} 기둥마다 [x, y, z] 점 목록(깃대 밑이 원점)
+ */
+export function towerLegs(T, steps = 24) {
+  const legs = [];
+  for (let k = 0; k < T.legs; k++) {
+    const pts = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const r = T.baseRadius * (1 - t) ** 1.7 + T.topRadius * t;
+      const a = (k / T.legs) * Math.PI * 2 + ((T.twist * Math.PI) / 180) * t;
+      pts.push([Math.cos(a) * r, t * T.meet, Math.sin(a) * r]);
+    }
+    legs.push(pts);
+  }
+  return legs;
 }
 
 /** 깃면을 캔버스에 그려요. */
@@ -164,21 +187,67 @@ export function createFlag(ctx, { model, groundY, siteH, shading, mesh = null })
   const read = mesh ? meshReader(mesh, x, z, 400) : null;
   const modelY = groundY + (model.sample(x, z).surface - siteH);
   const meshY = read?.(x, z)?.y ?? modelY;
-  const lo = Math.min(modelY, meshY) - 4, hi = Math.max(modelY, meshY) + 3;
+  // 받침이 비탈에 떠 보이지 않게, 받침 둘레에서 가장 낮은 땅까지 내려요.
+  const T0 = F.tower;
+  const padR = T0 ? T0.baseRadius + T0.legBase + 3 : 3;
+  let foot = Math.min(modelY, meshY);
+  for (let k = 0; k < 12; k++) {
+    const px = x + Math.cos((k / 12) * Math.PI * 2) * padR, pz = z + Math.sin((k / 12) * Math.PI * 2) * padR;
+    foot = Math.min(foot, groundY + (model.sample(px, pz).surface - siteH), read?.(px, pz)?.y ?? Infinity);
+  }
+  const lo = foot - 2, hi = Math.max(modelY, meshY) + 3;
   const top = hi + F.poleHeight;
 
   const group = new Group();
   group.name = 'outside-flag';
 
-  // ── 깃대: 위로 갈수록 가늘어지는 금속 기둥, 꼭대기에 금빛 봉오리, 밑에 받침돌
+  // ── 계양대: 두바이 시티타워에서 착안한 여섯 기둥 탑과 뾰족탑 깃대, 꼭대기에 금빛 봉오리, 밑에 육각 받침
   const k = createBlocks();
-  const metal = look(MAT.metal, 0xc9ccd0), gold = look(MAT.metal, 0xd8b45a), stone = look(MAT.concrete, 0xb9b4aa);
-  const pad = Math.max(2, F.poleBase * 3);
-  k.box(x - pad, x + pad, lo, hi, z - pad, z + pad, stone);
-  const poleH = top - lo;
-  k.geo(new CylinderGeometry(F.poleTop, F.poleBase, poleH, 20, 1), new Matrix4().makeTranslation(x, lo + poleH / 2, z), metal);
-  k.geo(new CylinderGeometry(F.poleTop * 1.6, F.poleTop * 1.6, 1.2, 20, 1), new Matrix4().makeTranslation(x, top + 0.6, z), gold);
-  k.geo(new SphereGeometry(F.poleTop * 2.2, 18, 12), new Matrix4().makeTranslation(x, top + 1.2 + F.poleTop * 2, z), gold);
+  const T = F.tower;
+  const metal = look(MAT.metal, 0xc9ccd0), leg = look(MAT.metal, 0xd9dce0), deck = look(MAT.concrete, 0xe6e4df);
+  const glow = look(MAT.lamp, 0xfff1d6), gold = look(MAT.metal, 0xd8b45a), stone = look(MAT.concrete, 0xb9b4aa);
+  const up = new Vector3(0, 1, 0), dir = new Vector3(), q = new Quaternion();
+  /** a에서 b까지 굵기가 ra → rb로 줄어드는 둥근 막대 */
+  const tube = (a, b, ra, rb, lk, seg = 8) => {
+    dir.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+    const len = dir.length();
+    q.setFromUnitVectors(up, dir.normalize());
+    const m = new Matrix4().compose(new Vector3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2), q, new Vector3(1, 1, 1));
+    k.geo(new CylinderGeometry(rb, ra, len, seg, 1), m, lk);
+  };
+  const base = hi; // 기둥이 서는 높이(받침 윗면)
+  // 육각 받침: 기둥 밑동을 다 덮게 넓게
+  const plinth = new CylinderGeometry(T.baseRadius + T.legBase + 2, T.baseRadius + T.legBase + 3, hi - lo, 6, 1);
+  k.geo(plinth, new Matrix4().makeTranslation(x, (lo + hi) / 2, z), stone);
+  const legs = towerLegs(T);
+  const steps = legs[0].length - 1;
+  for (const pts of legs) {
+    for (let i = 0; i < steps; i++) {
+      const a = pts[i], b = pts[i + 1];
+      const ra = T.legBase + (T.legTop - T.legBase) * (i / steps), rb = T.legBase + (T.legTop - T.legBase) * ((i + 1) / steps);
+      tube([x + a[0], base + a[1], z + a[2]], [x + b[0], base + b[1], z + b[2]], ra, rb, leg);
+    }
+  }
+  // 높이마다 기둥들을 묶는 육각 고리(전망대처럼 넓적한 판, 둘레에 밤에 켜지는 띠등)
+  for (const t of T.rings) {
+    const r = T.baseRadius * (1 - t) ** 1.7 + T.topRadius * t;
+    const y = base + t * T.meet;
+    const rot = new Matrix4().makeRotationY(Math.PI / 6 - ((T.twist * Math.PI) / 180) * t); // 육각 꼭짓점이 기둥에 오게
+    const at = new Matrix4().makeTranslation(x, y, z).multiply(rot);
+    const legR = T.legBase + (T.legTop - T.legBase) * t;
+    const R = (r + legR + 1.2) / Math.cos(Math.PI / 6); // 육각의 변까지 기둥 바깥보다 1.2 m 더 나오게
+    k.geo(new CylinderGeometry(R, R - 0.4, 1.2, 6, 1), at, deck);
+    k.geo(new CylinderGeometry(R + 0.04, R + 0.04, 0.3, 6, 1), new Matrix4().makeTranslation(x, y + 0.2, z).multiply(rot), glow);
+  }
+  // 가운데 깃대: 땅에서 꼭대기까지(아래는 기둥들 사이에 숨고, 모인 곳 위로는 뾰족탑이 돼요)
+  const poleH = top - base;
+  k.geo(new CylinderGeometry(F.poleTop, F.poleBase, poleH, 16, 1), new Matrix4().makeTranslation(x, base + poleH / 2, z), metal);
+  // 기둥이 모이는 곳의 마디(여섯 기둥 끝을 다 감싸는 육각 덩어리)
+  const node = T.topRadius + T.legTop + 0.8;
+  k.geo(new CylinderGeometry(node * 0.8, node, 5, 6, 1), new Matrix4().makeTranslation(x, base + T.meet + 0.5, z).multiply(new Matrix4().makeRotationY(Math.PI / 6 - (T.twist * Math.PI) / 180)), leg);
+  // 꼭대기: 금빛 테와 봉오리
+  k.geo(new CylinderGeometry(F.poleTop + 0.25, F.poleTop + 0.25, 1.0, 20, 1), new Matrix4().makeTranslation(x, top + 0.5, z), gold);
+  k.geo(new SphereGeometry(F.poleTop * 1.15, 18, 12), new Matrix4().makeTranslation(x, top + 1.0 + F.poleTop * 1.05, z), gold);
   const pole = new Mesh(k.build(), shading.facade);
   pole.name = 'outside-flag-pole';
   group.add(pole);
@@ -209,7 +278,7 @@ export function createFlag(ctx, { model, groundY, siteH, shading, mesh = null })
   geo.translate(F.width / 2, -F.height / 2, 0); // 깃대 쪽 위 모서리가 원점
   const cloth = new Mesh(geo, material);
   cloth.name = 'outside-flag-cloth';
-  cloth.position.set(x + F.poleBase * 0.8, top - Math.max(0.6, F.poleHeight * 0.015), z);
+  cloth.position.set(x + F.poleTop + 0.15, top - Math.max(0.6, F.poleHeight * 0.015), z);
   cloth.frustumCulled = false; // 물결로 모양이 바뀌어서 상자 검사로 빼지 않아요
   group.add(cloth);
 

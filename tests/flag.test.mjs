@@ -46,3 +46,11 @@ test('괘 길이 1/4, 효 너비 1/24, 효 사이 1/48, 태극과 1/8 떨어지�
     }
   }
 });
+
+test('계양대: 가장 얇은 곳도 엘리베이터 한 대(지름 2.6 m)가 들어가요', () => {
+  const F = OUTSIDE.flag, T = F.tower;
+  const min = T.minThick;
+  assert.ok(min >= 2.6);
+  assert.ok(2 * F.poleTop >= min && 2 * F.poleBase >= min, '뾰족탑 깃대');
+  assert.ok(2 * T.legTop >= min && 2 * T.legBase >= min, '여섯 기둥');
+});

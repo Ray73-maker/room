@@ -409,7 +409,7 @@ export const CAPTURE_SPOTS = [
   // 대형마트(2026-12-15): 남동쪽 앞마당에서 본 정면. 거주지에서 서쪽으로 약 1.3 km예요.
   { id: 'mart', name: '대형마트 소담재 정면', outside: true, pos: [-1252, 2.2, 304], look: [-1282, 3.0, 278], fov: 62 },
   { id: 'flag', name: '한강 위에서 본 남산 태극기', outside: true, pos: [-100, -5.0, 250], look: [-1909, 330, -2382], fov: 14 },
-  { id: 'flag-near', name: '남산 태극기 가까이', outside: true, pos: [-1872, 345, -2290], look: [-1909, 352, -2382], fov: 50 },
+  { id: 'flag-near', name: '남산 태극기 가까이', outside: true, pos: [-1838, 322, -2240], look: [-1921, 318, -2382], fov: 52 },
 ];
 
 /** 비평할 때 찍는 네 가지 시각 (2026-12-02 기준, 한국 표준시) */
@@ -608,7 +608,14 @@ export const OUTSIDE = {
   },
   // 남산 꼭대기의 큰 태극기(2026-12-15, 사용자 요청·고른 자리). 깃면은 국기법 시행령 비율(3:2)대로 코드로 그려요(src/outside/flag.js).
   // 처음 깃대 250 m·깃면 150×100 m가 너무 크다고 해서 같은 날 깃대 100 m·깃면 30×20 m로 줄였어요(사용자가 고름).
-  flag: { at: [37.5512, 126.9882], poleHeight: 100, poleBase: 1.0, poleTop: 0.55, width: 30, height: 20 },
+  // 계양대는 두바이 시티타워에서 착안했어요(같은 날 사용자 요청): 여섯 기둥이 120° 비틀려 감아 오르며 meet 높이에서 모이고,
+  // rings 높이(0~1)마다 육각 고리가 기둥들을 묶어요. 모인 곳 위로 깃대가 뾰족탑처럼 올라가 태극기를 달아요.
+  flag: {
+    // 가장 얇은 곳도 엘리베이터 한 대가 들어가요(같은 날 사용자 요청): 승강로 안쪽 2 m + 벽 0.3 m씩 = 지름 2.6 m(minThick).
+    // 그래서 뾰족탑 깃대(poleTop·poleBase는 반지름)와 기둥 끝(legTop)의 반지름이 1.3 m 이상이에요.
+    at: [37.5512, 126.9882], poleHeight: 100, poleBase: 1.5, poleTop: 1.3, width: 30, height: 20,
+    tower: { legs: 6, baseRadius: 10, topRadius: 2.2, meet: 72, twist: 120, legBase: 2.0, legTop: 1.3, minThick: 2.6, rings: [0.24, 0.5, 0.76] },
+  },
   roads: {
     width: 4,
     // [이름, 닫힌 길(고리)이면 true, [[위도, 경도], ...]]
