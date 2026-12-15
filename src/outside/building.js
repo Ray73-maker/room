@@ -155,5 +155,7 @@ export function createBuilding(ctx, { material }) {
   const mesh = new Mesh(k.build(), material);
   mesh.userData.static = true;
   group.add(mesh);
-  return { object3d: group, lamps };
+  // 지도(src/ui/map.js)에 그리는 건물 윤곽(위에서 본 모양, 장면 좌표 [x, z])
+  const footprint = [[xW, zN], [xE, zN], [xE, zS1], [xStep, zS1], [xStep, zS2], [xW, zS2]];
+  return { object3d: group, lamps, footprint };
 }

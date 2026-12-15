@@ -8,6 +8,7 @@ import { dayOfYear, seasonPalette } from './season.js';
 import { createTrees } from './trees.js';
 import { createOutsideShading } from './shading.js';
 import { roadLines, createRoadMask } from './roads.js';
+import { createMap } from '../ui/map.js';
 import { createPier } from './pier.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
@@ -173,6 +174,12 @@ export function create(ctx) {
     group.add(building.object3d);
   } catch (e) {
     console.warn('건물 겉을 만들지 못했어요:', e);
+  }
+  // ── 화면 오른쪽 위 지도 버튼과 큰 지도(2026-12-15). 같은 지형 모형으로 코드로 그려요.
+  try {
+    ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null });
+  } catch (e) {
+    console.warn('지도를 만들지 못했어요:', e);
   }
   {
     const lamps = [...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS);

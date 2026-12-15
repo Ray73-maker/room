@@ -233,6 +233,16 @@ try {
   const s1 = await boatNow();
   check('노를 놓으면 제자리에 멈춤', Math.hypot(s1.x - s0.x, s1.z - s0.z) < 0.02, `${Math.hypot(s1.x - s0.x, s1.z - s0.z).toFixed(3)} m`);
   await page.evaluate(() => { const b = window.__room.boat; b.moveTo(b.home.x, b.home.z, b.home.heading); });
+  // 지도(2026-12-15): 오른쪽 위 버튼을 누르면 큰 지도가 뜨고 다 그려져요. 바깥을 누르면 닫히고, M으로 열고 Esc로 닫아요.
+  await page.click('.room-map-btn');
+  check('지도 버튼을 누르면 지도가 열림', await until(page, () => window.__room.map?.isOpen === true, null, 5000));
+  check('지도를 다 그림', await until(page, () => window.__room.map.info().ready, null, 90000), JSON.stringify(await page.evaluate(() => window.__room.map.info().view)));
+  await page.mouse.click(8, 400);
+  check('지도 바깥을 누르면 닫힘', await until(page, () => window.__room.map.isOpen === false, null, 5000));
+  await page.keyboard.press('KeyM');
+  const mOpen = await until(page, () => window.__room.map.isOpen === true, null, 5000);
+  await page.keyboard.press('Escape');
+  check('M으로 열고 Esc로 닫힘', mOpen && (await until(page, () => window.__room.map.isOpen === false, null, 5000)));
   // 열린 문짝은 경첩 쪽(서쪽) 벽에 붙어 있어요. 그쪽을 보고 눌러 닫아요.
   await setPose(page, { x: 1.0, z: 0.5, yaw: Math.PI / 2, pitch: -0.2 });
   await until(page, () => Math.abs(window.__room.camera.position.y - 1.6) < 0.03, null, 15000);
