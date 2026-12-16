@@ -305,7 +305,8 @@ try {
   await setPose(page, { x: 2.6, z: 1.6, yaw: 0, pitch: -0.2, feet: 0 });
   await frames(page, 4);
   await page.keyboard.down('KeyW');
-  await page.waitForTimeout(2500);
+  await until(page, () => window.__room.player.getPose().z < 0.86, null, 30000);
+  await page.waitForTimeout(600);
   await page.keyboard.up('KeyW');
   const atKitchen = await pose(page);
   check('주방 앞에서 멈춤', Math.abs(atKitchen.z - 0.84) < 0.03, `z=${atKitchen.z.toFixed(2)}`);
@@ -313,7 +314,7 @@ try {
   await frames(page, 4);
   await page.keyboard.press('KeyE');
   check('보일러 조절기로 난방을 켬', await until(page, () => window.__room.state.get('climate.boiler.on') === true, null, 5000));
-  await setPose(page, { x: 2.5, z: 3.2, yaw: Math.PI, pitch: 0.94 });
+  await setPose(page, { x: 2.5, z: 3.2, yaw: Math.PI, pitch: 0.75 }); // 올려다보면 눈이 조금 뒤로 물러나서 0.7~0.8이 에어컨 한가운데예요
   await frames(page, 4);
   await page.keyboard.press('KeyE');
   check('에어컨을 켬', await until(page, () => window.__room.state.get('climate.ac.on') === true, null, 5000));
