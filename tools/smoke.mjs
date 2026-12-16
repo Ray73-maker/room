@@ -490,6 +490,72 @@ try {
   const farY = await page.evaluate(() => window.__room.scene.getObjectByName('outside-ferry-boat').position.y);
   check('한강 멀리(여의도 앞)까지 배가 감', far.moved && far.drawn !== null && Math.abs(farY - far.drawn) < 0.15, `y=${farY.toFixed(2)} 물낯=${far.drawn?.toFixed(2)}`);
   await page.evaluate(() => { const b = window.__room.boat; b.moveTo(b.home.x, b.home.z, b.home.heading); });
+  // 나루마다 배 한 척(2026-12-16): 거주지 앞, 이니티움, 노들섬, 북쪽 기슭, 여의도. 모두 잔교에 매여 있어요.
+  const fleet = await page.evaluate(() => ({ ports: window.__room.boat.ports(), boats: window.__room.boat.boats() }));
+  check('나루 다섯 곳에 배가 한 척씩 매여 있음', fleet.ports.length === 5 && fleet.boats.length === 5 && fleet.boats.every((b) => b.moored),
+    fleet.ports.map((q) => `${q.name} ${Math.hypot(q.x, q.z).toFixed(0)} m`).join(' · '));
+  const im = fleet.ports.find((q) => q.id === 'initium');
+  check('이니티움 나루가 거주지에서 0.9 km 강가에 있음', !!im && Math.abs(Math.hypot(im.x, im.z) - 900) < 15, im ? `${Math.hypot(im.x, im.z).toFixed(0)} m` : '없음');
+  // (여기까지 거주지 배를 탄 채예요. 먼저 거주지 잔교에 내려요.)
+  await sleep(600);
+  await until(page, () => window.__room.boat.state().canLeave, null, 5000);
+  await page.keyboard.press('Space');
+  await until(page, () => window.__room.player.resting === null, null, 8000);
+  // 이니티움 나루의 배에 타고 내려요: 깔판에 내려서고, 계단을 올라 앞마당까지 걸어갈 수 있어요.
+  const imRide = await page.evaluate(() => {
+    const c = window.__room, q = c.boat.ports().find((x) => x.id === 'initium');
+    const ok = c.boat.board('initium');
+    return { ok, riding: c.boat.state().riding, id: c.boat.state().id, deck: q.deckTop, yard: c.collision.groundAt(q.x - q.dir[0] * 14, q.z - q.dir[1] * 14, 1e9), stand: c.collision.canStand(q.x - q.dir[0] * 14, q.z - q.dir[1] * 14) };
+  });
+  await page.keyboard.press('Space');
+  const imOff = await until(page, (d) => window.__room.player.resting === null && Math.abs(window.__room.player.feet - d) < 0.05, imRide.deck, 8000);
+  check('이니티움 나루의 배에 타고 깔판에 내림', imRide.ok && imRide.id === 'initium' && imOff, `깔판 ${imRide.deck.toFixed(2)} · 앞마당 ${Number(imRide.yard).toFixed(2)}`);
+  check('이니티움 앞마당에 설 수 있음', imRide.stand && Number.isFinite(imRide.yard) && imRide.yard > imRide.deck);
+  // 잔교가 아닌 뭍에 대고 내리기와 떠내려가기(2026-12-16): 거주지에서 280 m쯤 떨어진 북쪽 기슭에 배를 대요.
+  const beach = await page.evaluate(() => {
+    const c = window.__room, b = c.boat;
+    const n = [0.71, 0.71], h = (3 * Math.PI) / 4; // 물 쪽 방향, 배는 기슭과 나란히(이물이 하류 쪽)
+    let x = -205, z = 165;
+    for (let i = 0; i < 400 && !(b.level(x, z).depth < 0); i++) { x += n[0] * 0.25; z += n[1] * 0.25; } // 그려진 물가까지
+    let moved = false;
+    for (let s = 0; s < 12 && !moved; s += 0.1) moved = b.moveTo(x + n[0] * s, z + n[1] * s, h, 'home');
+    const ok = moved && b.board('home');
+    return { moved, ok, at: b.state() };
+  });
+  await sleep(600); // 내릴 자리를 다시 따질 때까지(0.25초마다)
+  await frames(page, 4);
+  const canLand = await until(page, () => window.__room.boat.state().canLeave, null, 5000);
+  await page.keyboard.press('Space');
+  const landed = await until(page, () => window.__room.player.resting === null && !window.__room.boat.state().riding, null, 8000);
+  const onLand = await page.evaluate(() => {
+    const c = window.__room, q = c.player.getPose(), me = c.boat.boats().find((b) => b.id === 'home');
+    return { x: q.x, z: q.z, feet: c.player.feet, ground: c.collision.groundAt(q.x, q.z, 1e9), drawn: c.boat.level(q.x, q.z), boat: me };
+  });
+  check('잔교가 아닌 뭍에도 배를 대고 내림', beach.ok && canLand && landed && onLand.drawn.depth >= 0 && Math.abs(onLand.feet - onLand.ground) < 0.05 && !onLand.boat.moored && !!onLand.boat.anchor,
+    `거주지에서 ${Math.hypot(onLand.x, onLand.z).toFixed(0)} m · 발 ${onLand.feet.toFixed(2)}`);
+  // 10분쯤 지나면 물살을 따라 하류로 몇 m 흘러가 있고, 걸어가서 다시 탈 수 있어요. 더 오래 두면 기슭에 걸려 멈춰요.
+  const d1 = await page.evaluate(() => window.__room.boat.drift(600).find((b) => b.id === 'home'));
+  const moved1 = Math.hypot(d1.x - onLand.boat.x, d1.z - onLand.boat.z);
+  const d2 = await page.evaluate(() => { const b = window.__room.boat; for (let i = 0; i < 40; i++) b.drift(600); return b.boats().find((q) => q.id === 'home'); });
+  const moved2 = Math.hypot(d2.x - onLand.boat.x, d2.z - onLand.boat.z);
+  const reach = await page.evaluate(() => window.__room.layout.OUTSIDE.ferry.drift.reach);
+  check('뭍에 댄 배가 조금씩 떠내려감', moved1 > 2 && moved1 < 12 && d1.x < onLand.boat.x + 0.5, `10분에 ${moved1.toFixed(1)} m`);
+  check('떠내려가다 기슭에 걸려 멈춤', moved2 <= reach + 1 && (d2.snag || d2.drift >= reach - 0.5), `모두 ${moved2.toFixed(1)} m · 걸림 ${d2.snag}`);
+  const reboard = await page.evaluate(() => {
+    const c = window.__room, me = c.boat.boats().find((b) => b.id === 'home');
+    // 배 옆 뭍에서 걸을 수 있는 땅이 내린 자리까지 이어져 있는지(0.5 m마다)
+    let near = null;
+    for (let a = 0; a < 6.3 && !near; a += 0.2) for (let r = 0.9; r < 2.4 && !near; r += 0.15) {
+      const x = me.x + Math.sin(a) * r, z = me.z + Math.cos(a) * r;
+      if (c.collision.canStand(x, z)) near = { x, z };
+    }
+    const ok = c.boat.board('home');
+    return { near, ok, riding: c.boat.state().riding };
+  });
+  check('떠내려간 배 옆에 설 자리가 있고 다시 탐', !!reboard.near && reboard.ok && reboard.riding);
+  // 거주지 앞 잔교로 돌아와요(뒤의 시험은 전처럼 거주지 배를 탄 채로 이어져요).
+  const homeAgain = await page.evaluate(() => { const b = window.__room.boat; const ok = b.moveTo(b.home.x, b.home.z, b.home.heading, 'home'); return { ok, ...b.state() }; });
+  check('배를 거주지 잔교로 되돌림', homeAgain.ok && homeAgain.riding && homeAgain.id === 'home');
   // 지도(2026-12-15): 오른쪽 위 버튼을 누르면 큰 지도가 뜨고 다 그려져요. 바깥을 누르면 닫히고, M으로 열고 Esc로 닫아요.
   // 마우스가 3D 화면에 붙잡혀 있으면(포인터 잠금) 버튼을 누를 수 없어요. 실제처럼 먼저 풀고 눌러요.
   await page.evaluate(() => document.exitPointerLock?.());
@@ -723,7 +789,56 @@ try {
   const back = await mp.evaluate(() => ({ ...window.__room.player.getPose(), feet: window.__room.player.feet }));
   check('다시 열면 있던 층(1층)에서 시작함', wrote && Math.abs(back.feet + 5.32) < 0.05 && Math.abs(back.x + 1.2) < 0.3 && Math.abs(back.z - 3.6) < 0.3,
     `x ${back.x.toFixed(2)} z ${back.z.toFixed(2)} 발 ${back.feet.toFixed(2)}`);
+  // 걸을 수 있는 범위 밖(숲 속)에 저장된 자리는 방의 처음 자리로 돌아와야 해요(2026-12-16, 사용자가 갇혔던 일).
+  await mp.evaluate(() => localStorage.setItem('room-pose', JSON.stringify({ ...JSON.parse(localStorage.getItem('room-pose') ?? '{}'), x: -60, z: -420, yaw: 0, pitch: 0, feet: -5.6 })));
+  await mp.reload({ waitUntil: 'load' });
+  await mp.waitForFunction('window.__room && window.__room.player && window.__room.collision.outsideReady', null, { timeout: 90000 }).catch(() => {});
+  await frames(mp, 6);
+  const freed = await mp.evaluate(() => ({ ...window.__room.player.getPose(), feet: window.__room.player.feet }));
+  check('걸을 수 없는 먼 곳에 저장된 자리는 방의 처음 자리로 돌아옴', Math.abs(freed.x - 1.01) < 0.3 && Math.abs(freed.z - 0.55) < 0.3 && Math.abs(freed.feet) < 0.05,
+    `x ${freed.x.toFixed(2)} z ${freed.z.toFixed(2)} 발 ${freed.feet.toFixed(2)}`);
   await memCtx.close();
+
+  // ── 배의 자리도 기억해요(2026-12-16): 뭍에 배를 대고 내린 뒤 다시 열면 배도 나도 그 자리에 있어요.
+  // (시각을 바꿔 보는 주소에서는 기억하지 않아서, 이 시험만 실제 시각으로 열어요.)
+  const boatCtx = await browser.newContext({ viewport: { width: 480, height: 360 } });
+  const bp = await open(boatCtx, '?debug=1&gi=0&post=0');
+  await until(bp, () => window.__room.collision.outsideReady && window.__room.boat, null, 30000);
+  const beached = await bp.evaluate(() => {
+    const b = window.__room.boat, n = [0.71, 0.71];
+    let x = -205, z = 165;
+    for (let i = 0; i < 400 && !(b.level(x, z).depth < 0); i++) { x += n[0] * 0.25; z += n[1] * 0.25; }
+    let moved = false;
+    for (let s = 0; s < 12 && !moved; s += 0.1) moved = b.moveTo(x + n[0] * s, z + n[1] * s, (3 * Math.PI) / 4, 'home');
+    return moved && b.board('home');
+  });
+  await sleep(600);
+  await until(bp, () => window.__room.boat.state().canLeave, null, 5000);
+  await bp.keyboard.press('Space');
+  await until(bp, () => window.__room.player.resting === null, null, 8000);
+  const wasAt = await bp.evaluate(() => ({ me: window.__room.player.getPose(), boat: window.__room.boat.boats().find((b) => b.id === 'home') }));
+  const written = await until(bp, (q) => {
+    try {
+      const b = JSON.parse(localStorage.getItem('room-boats')).boats.home, me = JSON.parse(localStorage.getItem('room-pose'));
+      return Math.abs(b.x - q.boat.x) < 0.05 && !!b.a && Math.abs(me.x - q.me.x) < 0.05 && Math.abs(me.z - q.me.z) < 0.05;
+    } catch { return false; }
+  }, wasAt, 20000);
+  await bp.reload({ waitUntil: 'load' });
+  await bp.waitForFunction('window.__room && window.__room.player && window.__room.boat && window.__room.collision.outsideReady', null, { timeout: 90000 }).catch(() => {});
+  await frames(bp, 6);
+  const nowAt = await bp.evaluate(() => ({ me: window.__room.player.getPose(), boat: window.__room.boat.boats().find((b) => b.id === 'home') }));
+  check('다시 열면 뭍에 댄 배와 내가 그 자리에 있음', beached && written && !!nowAt.boat.anchor && Math.hypot(nowAt.boat.x - wasAt.boat.x, nowAt.boat.z - wasAt.boat.z) < 1 && Math.hypot(nowAt.me.x - wasAt.me.x, nowAt.me.z - wasAt.me.z) < 0.3,
+    `배 ${nowAt.boat.x.toFixed(1)}, ${nowAt.boat.z.toFixed(1)} · 나 ${nowAt.me.x.toFixed(1)}, ${nowAt.me.z.toFixed(1)}`);
+  // 배를 탄 채 나갔다가 다시 열면 그 배에 다시 앉아 있어요.
+  await bp.evaluate(() => { const b = window.__room.boat; b.board('home'); const s = b.state(); b.moveTo(s.x + 14, s.z + 14, s.heading, 'home'); });
+  await until(bp, () => { try { return JSON.parse(localStorage.getItem('room-boats')).riding === 'home'; } catch { return false; } }, null, 20000);
+  await sleep(4500); // 옮긴 자리가 적힐 때까지(4초마다)
+  await bp.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+  await bp.reload({ waitUntil: 'load' });
+  await bp.waitForFunction('window.__room && window.__room.player && window.__room.boat && window.__room.collision.outsideReady', null, { timeout: 90000 }).catch(() => {});
+  const reseated = await until(bp, () => window.__room.player.resting === 'sit' && window.__room.boat.state().riding, null, 20000);
+  check('배를 탄 채 나갔다 다시 열면 그 배에 앉아 있음', reseated, JSON.stringify(await bp.evaluate(() => { const s = window.__room.boat.state(); return [s.id, +s.x.toFixed(1), +s.z.toFixed(1)]; })));
+  await boatCtx.close();
 
   // ── 주소의 # 값
   const hashCtx = await browser.newContext({ viewport: { width: 480, height: 360 } });

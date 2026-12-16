@@ -84,10 +84,11 @@ function landColor(h) {
   return LAND[LAND.length - 1][1];
 }
 const SHALLOW = [158, 203, 224], DEEP = [76, 134, 184], SAND = [229, 215, 174], ROCK = [170, 164, 152];
+const SHOAL = [205, 226, 226]; // 얕아서 배가 못 가는 물(옅은 물빛)
 
 /** 뽑아 둔 점들로 지도 바탕 그림(GRID×GRID)의 색을 칠해요. */
 function paint(job, img) {
-  const { h, water, depth, sand, rock } = job;
+  const { h, water, depth, sand, rock, nav } = job;
   const n = GRID, cell = (2 * job.view.radius) / n, relief = job.view.relief ?? 1;
   const L = Math.hypot(0.55, 0.75, 0.55), flat = 0.75 / L;
   for (let j = 0; j < n; j++) {
@@ -102,7 +103,9 @@ function paint(job, img) {
       c = mix(c, SAND, clamp01(sand[k]));
       c = mix(c, ROCK, clamp01(rock[k] * 0.7));
       c = [c[0] * shade, c[1] * shade, c[2] * shade];
-      const wc = mix(SHALLOW, DEEP, clamp01(depth[k] / 5));
+      let wc = mix(SHALLOW, DEEP, clamp01(depth[k] / 5));
+      // 배로 갈 수 없는 물(얕은 물가, 좁은 천)은 옅게 칠해요(2026-12-16, 사용자: 「배로 갈수 있는 접근 가능 구역도 알려주세요」).
+      if (nav && !nav[k]) wc = mix(wc, SHOAL, 0.7);
       c = mix(c, wc, clamp01(water[k]));
       img.data[k * 4] = c[0];
       img.data[k * 4 + 1] = c[1];
@@ -248,7 +251,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     <div class="room-map-panel" role="dialog" aria-label="지도">
       <div class="room-map-head"><div class="room-map-tabs"></div><button type="button" class="room-map-close">닫기</button></div>
       <div class="room-map-frame"><canvas></canvas><div class="room-map-wait">지도를 그리는 중이에요…</div></div>
-      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 주황 점선 안(건물에서 ${walkRadius} m)의 뭍이 걸어서 갈 수 있는 곳이에요(배는 한강 어디든) · 두 손가락으로 확대·축소하고 끌어서 옮겨요 · 물길 자료 © OpenStreetMap 기여자</div>
+      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 주황 점선 안(건물에서 ${walkRadius} m, 나루와 배를 대고 내린 자리에서 ${O.ports?.walk ?? 80} m)의 뭍이 걸어서 갈 수 있는 곳이에요 · 배는 짙은 물빛이면 어디든 가요(옅은 물빛은 얕아서 못 가요) · 두 손가락으로 확대·축소하고 끌어서 옮겨요 · 물길 자료 © OpenStreetMap 기여자</div>
     </div>`;
   mount.appendChild(overlay);
   const panel = overlay.querySelector('.room-map-panel');
@@ -305,6 +308,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       row: 0,
       h: new Float32Array(n), water: new Float32Array(n), depth: new Float32Array(n),
       sand: new Float32Array(n), rock: new Float32Array(n),
+      nav: ctx.boat?.navigable ? new Uint8Array(n) : null, // 배가 뜰 수 있는 물인지
     };
   }
   function entryFor(lv) {
@@ -331,8 +335,10 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       const j = job.row++;
       const z = cz - radius + (j + 0.5) * cell;
       for (let i = 0; i < GRID; i++) {
-        const s = model.sample(cx - radius + (i + 0.5) * cell, z);
+        const x = cx - radius + (i + 0.5) * cell;
+        const s = model.sample(x, z);
         const k = j * GRID + i;
+        if (job.nav && s.water > 0.5) job.nav[k] = ctx.boat.navigable(x, z) ? 1 : 0;
         job.h[k] = s.h;
         job.water[k] = s.water;
         job.depth[k] = s.depth;
@@ -435,41 +441,62 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
         g.stroke();
       }
     }
-    // 여의도 선착장
-    if (feats.landing) {
-      const [x, z] = feats.landing;
-      const s = Math.max(5 * u, 22 * pxm);
-      g.fillStyle = 'rgb(150,108,70)';
-      g.strokeStyle = '#fff';
-      g.lineWidth = 1.2 * u;
-      g.fillRect(X(x) - s / 2, Y(z) - s / 2, s, s);
-      g.strokeRect(X(x) - s / 2, Y(z) - s / 2, s, s);
+    // 나루(항구)의 잔교: 뿌리에서 끝까지 나무 빛 선으로, 작게 보이면 네모 점으로 그려요(거주지 앞, 이니티움, 노들섬, 북쪽 기슭, 여의도).
+    const ports = ctx.boat?.ports?.() ?? [];
+    const fleet = ctx.boat?.boats?.() ?? [];
+    for (const p of ports) {
+      if (p.length * pxm > 6 * u) {
+        g.strokeStyle = 'rgb(160,118,78)';
+        g.lineCap = 'butt';
+        g.lineWidth = Math.max(1.5 * u, p.width * pxm);
+        g.beginPath();
+        g.moveTo(X(p.x), Y(p.z));
+        g.lineTo(X(p.end[0]), Y(p.end[1]));
+        g.stroke();
+        g.lineCap = 'round';
+      } else if (p.id !== 'home') {
+        const s = 5 * u;
+        g.fillStyle = 'rgb(150,108,70)';
+        g.strokeStyle = '#fff';
+        g.lineWidth = 1.2 * u;
+        g.fillRect(X(p.end[0]) - s / 2, Y(p.end[1]) - s / 2, s, s);
+        g.strokeRect(X(p.end[0]) - s / 2, Y(p.end[1]) - s / 2, s, s);
+      }
     }
-    // 건물 앞 잔교
-    if (F) {
-      const w = F.width ?? 1.5;
-      g.fillStyle = 'rgb(160,118,78)';
-      g.fillRect(X(F.x - w / 2), Y(F.root), Math.max(1.5 * u, w * pxm), Math.max(1.5 * u, F.length * pxm));
-    }
-    // 걸어서 갈 수 있는 범위(2026-12-16, 사용자 요청 「지도에 접근 가능 거리 표시」): 건물에서 walkRadius(m)까지의 뭍이에요.
-    // 점선 테두리를 그리고, 테두리 밖은 살짝 어둡게 덮어요. 지도가 너무 넓어 테두리가 점처럼 작아지면 그리지 않아요.
+    // 걸어서 갈 수 있는 범위(2026-12-16, 사용자 요청 「지도에 접근 가능 거리 표시」): 건물에서 walkRadius(m)까지,
+    // 그리고 나루와 배를 대고 내린 자리에서 walk(m)까지의 뭍이에요. 점선 테두리를 그리고, 테두리 밖은 살짝 어둡게 덮어요.
+    // 지도가 너무 넓어 테두리가 점처럼 작아지면 그리지 않아요.
+    const farWalk = ctx.boat?.walk ?? 0;
+    const zones = [
+      ...(walkRadius > 0 ? [{ x: 0, z: 0, r: walkRadius }] : []),
+      ...(farWalk > 0 ? ports.filter((p) => p.id !== 'home').map((p) => ({ x: p.x, z: p.z, r: farWalk })) : []),
+      ...(farWalk > 0 ? fleet.filter((b) => b.anchor && !b.moored).map((b) => ({ x: b.anchor.x, z: b.anchor.z, r: farWalk })) : []),
+    ].filter((q) => q.r * pxm > 5 * u && Math.abs(q.x - view.cx) < view.radius + q.r && Math.abs(q.z - view.cz) < view.radius + q.r);
     const walkPx = walkRadius * pxm;
-    if (walkRadius > 0 && walkPx > 5 * u) {
+    if (zones.length) {
       g.save();
-      g.beginPath();
-      g.rect(0, 0, S, S);
-      g.arc(X(0), Y(0), walkPx, 0, Math.PI * 2, true);
+      // 테두리 밖만 어둡게: 동그라미마다 그 바깥으로 자르기를 거듭해요(겹친 동그라미도 바르게 비워져요).
+      for (const q of zones) {
+        g.beginPath();
+        g.rect(0, 0, S, S);
+        g.arc(X(q.x), Y(q.z), q.r * pxm, 0, Math.PI * 2, true);
+        g.clip('evenodd');
+      }
       g.fillStyle = 'rgba(20, 24, 30, 0.13)';
-      g.fill('evenodd');
+      g.fillRect(0, 0, S, S);
+      g.restore();
+      g.save();
       g.setLineDash([7 * u, 5 * u]);
-      g.lineWidth = 3.4 * u;
-      g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      g.beginPath();
-      g.arc(X(0), Y(0), walkPx, 0, Math.PI * 2);
-      g.stroke();
-      g.lineWidth = 1.8 * u;
-      g.strokeStyle = '#c8501e';
-      g.stroke();
+      for (const q of zones) {
+        g.beginPath();
+        g.arc(X(q.x), Y(q.z), q.r * pxm, 0, Math.PI * 2);
+        g.lineWidth = 3.4 * u;
+        g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        g.stroke();
+        g.lineWidth = 1.8 * u;
+        g.strokeStyle = '#c8501e';
+        g.stroke();
+      }
       g.restore();
     }
     // 건물(거주지): 작으면 점으로
@@ -537,9 +564,8 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
         g.strokeRect(X(pl.center[0]) - s / 2, Y(pl.center[1]) - s / 2, s, s);
       }
     }
-    // 배
-    const b = ctx.boat?.state?.();
-    if (b && F?.boat) {
+    // 배: 나루마다 한 척씩, 모두 그려요.
+    for (const b of F?.boat ? fleet : []) {
       g.save();
       g.translate(X(b.x), Y(b.z));
       g.rotate(-b.heading);
@@ -602,8 +628,10 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       label(pl.name, X(pl.center[0]), ty, { size: 12, weight: 700, color: '#5a3a1c' });
     }
     if (F && view.radius < 400) label('잔교', X(F.x - (F.width ?? 1.5)) - 16 * u, Y(F.root + F.length * 0.5), { size: 12, weight: 500 });
-    if (feats.landing && inView(feats.landing)) {
-      label(view.radius < 3000 ? '여의도 선착장' : '선착장', X(feats.landing[0]), Y(feats.landing[1]) - 12 * u, { size: 12, weight: 500 });
+    for (const p of ports) {
+      if (p.id === 'home' || !inView(p.end)) continue;
+      const text = view.radius < 3000 ? p.name : p.id === 'yeouido' ? '선착장' : null;
+      if (text) label(text, X(p.end[0]), Y(p.end[1]) - 12 * u, { size: 12, weight: 500 });
     }
     // 물길 이름
     const waterLabel = { color: '#1f4f78', halo: 'rgba(230,243,250,0.85)' };

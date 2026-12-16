@@ -221,7 +221,7 @@ void main() {
 // 건물 겉과 계단실(2026-12-14): 노출 콘크리트, 나무 살·처마 밑면, 짙은 쇠, 유리, 등, 계단실 벽·바닥.
 // 방 안 반사광 격자는 방 밖에 닿지 않아서, 바깥 물체처럼 해와 하늘빛에 등빛을 더해 그려요.
 // aMat.x: 재질(0 콘크리트, 1 나무, 2 짙은 쇠, 3 유리, 4 등, 5 계단실 벽, 6 계단실 바닥), aMat.y: 1이면 계단실 안
-export const FACADE_LAMPS = 14; // 잔교 끝 등과 뱃머리 등 두 개, 나머지는 계단실과 처마 등
+export const FACADE_LAMPS = 16; // 앞의 넷은 가까운 잔교 끝 등과 뱃머리 횃불(매 장면 골라요), 나머지는 계단실과 처마 등
 export const FACADE_WINDOWS = 6; // 계단실 창(하늘빛이 드는 곳)
 const FACADE_VERT = /* glsl */ `
 #include <common>

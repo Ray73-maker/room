@@ -81,8 +81,11 @@ export function createPlayer(ctx) {
   const passBelow = () => feet + (onGround() ? STEP_UP : CLIMB);
   // 마지막 자리는 발 높이까지 되살려요(1·2층 빈 집이나 바깥 땅에서 나갔다 와도 그 층에서 시작해요. 2026-12-16 점검 문제 1).
   // 이때는 바깥(빈 집·계단실·땅)이 아직 준비되지 않았으므로, 그 층에서 막힌 자리인지는 바깥이 준비된 뒤 한 번 더 봐요(checkSaved).
+  // 건물 밖의 자리(계단실, 강가, 배를 대고 내린 뭍)는 바깥이 준비되기 전에는 디딜 곳을 알 수 없으니, 그때까지 판단을 미뤄요.
   let checkSaved = false;
-  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius, saved.feet + STEP_UP) && standable(saved.x, saved.z)) {
+  let checkWait = 0;
+  const outsideLater = !!ctx.collision && !ctx.collision.outsideReady;
+  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius, saved.feet + STEP_UP) && (outsideLater || standable(saved.x, saved.z))) {
     pose.x = saved.x; pose.z = saved.z; pose.yaw = saved.yaw; pose.pitch = saved.pitch;
     feet = ground = saved.feet;
     checkSaved = true;
@@ -498,7 +501,9 @@ export function createPlayer(ctx) {
 
     updateHover(dt);
 
-    if (checkSaved && ctx.collision.outsideReady) {
+    // 바깥이 끝내 준비되지 않으면(만들다 실패) 4초 뒤에 그대로 판단해요: 건물 밖에 저장된 자리는 처음 자리로 돌아가요.
+    if (checkSaved && !ctx.collision.outsideReady) checkWait += dt;
+    if (checkSaved && (ctx.collision.outsideReady || checkWait > 4)) {
       checkSaved = false;
       // 되살린 자리가 그 층에서 막힌 곳이거나 디딜 곳이 없으면(그 사이에 집이 바뀜) 처음 자리로 돌아가요.
       const below = feet + STEP_UP;

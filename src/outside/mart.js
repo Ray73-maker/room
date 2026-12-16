@@ -2,12 +2,12 @@
 // 매장은 한 층(높이 8 m)이고, 나무 지붕이 남쪽(정면)으로 6 m 나와 그 밑에 나무 기둥과 바깥 매대가 있어요.
 // 정면은 유리벽과 바람막이 출입구, 옆과 뒤는 콘크리트 받침에 나무 판 벽, 뒤(북쪽)에 짐 싣는 문,
 // 지붕 위 동쪽에 유리 온실이 있어요. 회사 이름이나 로고 없이 이름(OUTSIDE.mart.sign, 지금은 라틴어 INITIUM) 글자만 달아요. 아직 안에는 들어갈 수 없어요.
-// 거주지에서 1.3 km 떨어져 있어서, 화면에 그려지는 땅 그물눈(멀리서는 성겨요) 위에 앉혀요. 치수는 OUTSIDE.mart예요.
+// 자리(2026-12-16, 사용자: 「이니티움을 한강변으로」): 거주지에서 0.9 km 떨어진 한강 북쪽 기슭이에요. 정면이 강을 보게
+// 물가 선과 나란히 돌려 놓아요: 건물은 가운데를 원점으로 한 제 좌표(+z가 정면·강 쪽, +x가 물가를 따라)로 짓고 통째로 돌려요.
+// 강가 땅은 뭍 쪽으로 갈수록 높아져서, 바닥은 앞마당 땅에 맞추고 뒤쪽은 비탈에 묻혀요. 앞마당 끝 가운데의 나무 계단으로
+// 강가(잔교)에 내려가요. 화면에 그려지는 땅 그물눈(멀리서는 성겨요) 위에 앉혀요. 치수는 OUTSIDE.mart예요.
 import { BoxGeometry, CanvasTexture, Group, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, SRGBColorSpace, Vector3 } from 'three';
-import { SITE } from '../sun.js';
-import { toLocal } from './terrain.js';
 import { createBlocks, look, MAT } from './blocks.js';
-import { meshReader } from './pier.js';
 
 const WOOD = 0xa56f3e, WOOD_DARK = 0x7a4f2a, CONCRETE = 0x9d9a94, PAVING = 0xb3afa7, ROOF = 0x8f8d88;
 const METAL = 0x3c3f42, GLASS = 0x2c3236;
@@ -65,29 +65,30 @@ function signTexture(text, wPx, hPx) {
 
 /**
  * @param {object} ctx
- * @param {{ model: object, groundY: number, siteH: number, material: import('three').Material, mesh?: object, uniforms?: object }} opts
+ * @param {{ site: object, groundAt: (x:number,z:number)=>number, material: import('three').Material, uniforms?: object }} opts
+ *   site: 터(src/outside/ports.js의 planPorts가 정한 martAt), groundAt: 화면에 그려진 땅의 높이
  * @returns {{ object3d: Group, footprint: number[][], center: number[], update: (dt: number) => void } | null}
  */
-export function createMart(ctx, { model, groundY, siteH, material, mesh = null, uniforms = null }) {
+export function createMart(ctx, { site, groundAt, material, uniforms = null }) {
   const M = ctx.layout.OUTSIDE.mart;
-  if (!M) return null;
-  const shift = model.shift || { x: 0, z: 0 };
-  const at = toLocal(SITE, M.at[0], M.at[1]);
-  const cx = at.x - shift.x, cz = at.z - shift.z;
+  if (!M || !site) return null;
+  const { cx: wx, cz: wz, nx, nz } = site; // 세상 좌표의 매장 가운데, 정면(강 쪽) 방향
+  const tx = nz, tz = -nx; // 제 좌표의 +x(물가를 따라)
+  const world = (lx, lz) => [wx + tx * lx + nx * lz, wz + tz * lx + nz * lz];
+  const local = (X, Z) => [(X - wx) * tx + (Z - wz) * tz, (X - wx) * nx + (Z - wz) * nz];
+  const cx = 0, cz = 0; // 아래는 모두 제 좌표예요
   const W = M.width, D = M.depth, H = M.height, O = M.overhang, E = M.eave;
-  const x0 = cx - W / 2, x1 = cx + W / 2, z0 = cz - D / 2, z1 = cz + D / 2; // 매장 벽(남쪽 z1이 정면)
+  const x0 = cx - W / 2, x1 = cx + W / 2, z0 = cz - D / 2, z1 = cz + D / 2; // 매장 벽(z1이 정면)
+  const zf = z1 + O + M.yard; // 앞마당 끝
 
-  // 바닥 높이: 화면에 그려진 땅(성긴 그물눈)과 지형 모형 둘 다보다 조금 높게, 받침은 둘 다보다 낮게까지 내려요.
-  const read = mesh ? meshReader(mesh, cx, cz, Math.max(W, D) + 200) : null;
-  const sceneY = (x, z) => groundY + (model.sample(x, z).surface - siteH);
+  // 바닥 높이: 정면 앞(처마 밑과 앞마당)의 그려진 땅보다 조금 높게. 뒤쪽은 비탈에 묻혀요. 받침은 터의 가장 낮은 땅보다 깊이 내려요.
   let hi = -Infinity, lo = Infinity;
   for (let x = x0 - 6; x <= x1 + 6.01; x += 4) {
-    for (let z = z0 - 8; z <= z1 + O + 14.01; z += 4) {
-      for (const y of [sceneY(x, z), read?.(x, z)?.y]) {
-        if (y == null || !Number.isFinite(y)) continue;
-        hi = Math.max(hi, y);
-        lo = Math.min(lo, y);
-      }
+    for (let z = z0 - 8; z <= zf + 2.01; z += 4) {
+      const y = groundAt(...world(x, z));
+      if (!Number.isFinite(y)) continue;
+      lo = Math.min(lo, y);
+      if (z >= z1 - 2) hi = Math.max(hi, y);
     }
   }
   if (!Number.isFinite(hi)) return null;
@@ -102,7 +103,16 @@ export function createMart(ctx, { model, groundY, siteH, material, mesh = null, 
   const top = (a, b) => (nx, ny) => (ny > 0.5 ? a : b);
 
   // ── 받침과 앞마당(포장): 땅이 조금 기울어도 뜨지 않게 땅속까지 내려요.
-  k.box(x0 - 5, x1 + 5, foot, y0, z0 - 7, z1 + O + 12, top(paving, concrete));
+  k.box(x0 - 5, x1 + 5, foot, y0, z0 - 7, zf, top(paving, concrete));
+  // 강가로 내려가는 나무 계단: 앞마당 끝 가운데에서 땅에 닿을 때까지 내려가요.
+  const ST = M.steps;
+  let nSteps = 0;
+  while (nSteps < 60 && y0 - nSteps * ST.rise > groundAt(...world(0, zf + (nSteps + 0.5) * ST.tread)) + 0.02) nSteps++;
+  for (let i = 0; i < nSteps; i++) {
+    k.box(-ST.width / 2, ST.width / 2, foot, y0 - (i + 1) * ST.rise, zf + i * ST.tread, zf + (i + 1) * ST.tread, top(wood, woodDark));
+  }
+  const stairEnd = zf + nSteps * ST.tread;
+  for (const sx of [-1, 1]) k.box(sx * ST.width / 2 - 0.12, sx * ST.width / 2 + 0.12, foot, y0 + 0.05, zf, zf + 0.5, concrete); // 계단 머리 양옆의 낮은 기둥
 
   // ── 옆벽과 뒷벽: 아래 1.2 m는 콘크리트, 그 위는 세로 나무 판이에요.
   const hallTop = y0 + H - 1.2; // 지붕판 밑면
@@ -223,12 +233,42 @@ export function createMart(ctx, { model, groundY, siteH, material, mesh = null, 
   sign.position.set(cx, (ry0 + ry1) / 2, z1 + O + 0.02);
   group.add(sign);
 
-  const footprint = [[x0 - E, z0 - E], [x1 + E, z0 - E], [x1 + E, z1 + O], [x0 - E, z1 + O]];
+  // 통째로 돌려 제자리에 놓아요(제 좌표의 +z가 강 쪽을 보게).
+  group.position.set(wx, 0, wz);
+  group.rotation.y = Math.atan2(nx, nz);
+  group.updateMatrixWorld(true);
+
+  const footprint = [[x0 - E, z0 - E], [x1 + E, z0 - E], [x1 + E, z1 + O], [x0 - E, z1 + O]].map(([x, z]) => world(x, z));
   function update() {
     const on = uniforms?.uLampOn?.value ?? 0;
     signMat.emissiveIntensity = 0.15 + 0.85 * on; // 낮에도 조금 밝게(짙은 처마 그늘 속이라 글자가 묻혀요)
   }
-  const clearRect = { x0: x0 - 5, x1: x1 + 5, z0: z0 - 7, z1: z1 + O + 12 }; // 나무를 심지 않는 터(받침과 앞마당)
-  return { object3d: group, footprint, clearRect, center: [cx, cz], floorY: y0, update };
+  /** 나무를 심지 않는 터(받침, 앞마당, 계단)인지 */
+  const inYard = (X, Z, pad = 0) => {
+    const [x, z] = local(X, Z);
+    return x > x0 - 5 - pad && x < x1 + 5 + pad && z > z0 - 7 - pad && z < stairEnd + 2 + pad;
+  };
+  /** 걸을 때 디디는 높이: 받침 윗면(앞마당)과 계단. 그 밖은 -Infinity(땅을 디뎌요). */
+  const standAt = (X, Z) => {
+    const [x, z] = local(X, Z);
+    if (x >= x0 - 5 && x <= x1 + 5 && z >= z0 - 7 && z <= zf) return y0;
+    if (Math.abs(x) <= ST.width / 2 && z > zf && z <= stairEnd) return y0 - ((z - zf) / ST.tread) * ST.rise;
+    return -Infinity;
+  };
+  // 부딪히는 벽: 매장 네 벽과 바람막이 출입구, 바깥 매대. 선분의 두 끝과 두께(세상 좌표)예요.
+  const seg = (ax, az, bx, bz, thickness) => {
+    const [X0, Z0] = world(ax, az), [X1, Z1] = world(bx, bz);
+    return { type: 'segment', x0: X0, z0: Z0, x1: X1, z1: Z1, thickness };
+  };
+  const walls = [
+    seg(x0, z0, x1, z0, T), seg(x0, z0, x0, z1, T), seg(x1, z0, x1, z1, T), seg(x0, z1, x1, z1, T),
+    seg(ex0, z1, ex0, ez, 0.2), seg(ex1, z1, ex1, ez, 0.2), seg(ex0, ez, ex1, ez, 0.2),
+    ...[-27, -20, -13, 13, 20, 27].map((sx) => seg(sx - 2.2, z1 + 2.6, sx + 2.2, z1 + 2.6, 1.6)),
+  ];
+  return {
+    object3d: group, footprint, inYard, standAt, walls, center: [wx, wz], floorY: y0, update,
+    stairFoot: world(0, stairEnd + 0.6), // 계단을 다 내려온 자리
+    front: [nx, nz],
+  };
 }
 

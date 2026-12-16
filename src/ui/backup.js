@@ -6,7 +6,7 @@ export const BACKUP_KIND = 'room-backup';
 export const PENDING_KEY = 'room-import-pending'; // 가져올 것을 잠깐 담아 두는 이름(다시 열 때 풀어요)
 export const LAST_KEY = 'room-backup-last'; // 마지막으로 내보낸 날
 
-/** 방이 저장하는 이름인지: 필기(room-notes-v1:…), 노트북, 책 자리, 마지막 자리, 생활 수치, 건조대 자리 */
+/** 방이 저장하는 이름인지: 필기(room-notes-v1:…), 노트북, 책 자리, 마지막 자리, 생활 수치, 건조대 자리, 배 자리(room-boats) */
 export const isRoomKey = (k) => /^room[-.]/.test(k) && k !== PENDING_KEY;
 
 const keysOf = (storage) => {

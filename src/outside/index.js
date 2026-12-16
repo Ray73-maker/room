@@ -3,14 +3,14 @@
 // 먼 곳은 공기 때문에 지평선 하늘색으로 푸르스름하게 흐려지고, 하늘은 위로 갈수록 파래요.
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, SphereGeometry } from 'three';
 import { SITE, kstParts } from '../sun.js';
-import { createTerrainModel, polarGrid, curvatureDrop, fbm, shoreShift, shiftedModel } from './terrain.js';
+import { createTerrainModel, polarGrid, curvatureDrop, fbm, shoreShift, shiftedModel, toLocal } from './terrain.js';
 import { dayOfYear, seasonPalette } from './season.js';
 import { createTrees } from './trees.js';
 import { createOutsideShading } from './shading.js';
 import { roadLines, createRoadMask } from './roads.js';
 import { createMap } from '../ui/map.js';
-import { createPier } from './pier.js';
 import { createMart } from './mart.js';
+import { planPorts } from './ports.js';
 import { createFlag } from './flag.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
@@ -156,22 +156,63 @@ export function create(ctx) {
     xs: grid.xs, zs: grid.zs, index: grid.index, rings: O.rings, segments: O.segments, r0: 6, radius: O.radius,
     y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6],
   });
+  // 그려진 땅에서 물인지, 배가 뜰 수 있는 물인지(지형 모형과 그려진 땅 모두 물이고 배 밑이 걸리지 않게 깊은 곳)
+  const drawnWet = (x, z) => (read(x, z)?.depth ?? 1) < 0;
+  const floats = (x, z) => {
+    if (dryAt(x, z)) return false;
+    const r = read(x, z);
+    return !!r && r.depth < -(O.ferry?.minDepth ?? 0.12);
+  };
+  // ── 이니티움의 터와 항구들의 자리(2026-12-16): 그려진 물가에 맞춰 정해요(src/outside/ports.js).
+  let martAt = null, sites = [];
+  try {
+    const local = (lat, lon) => {
+      const q = toLocal(SITE, lat, lon);
+      return [q.x - (model.shift?.x ?? 0), q.z - (model.shift?.z ?? 0)];
+    };
+    const plan = planPorts(O, { wet: drawnWet, floats, dryAt, local });
+    martAt = plan.martAt;
+    sites = plan.sites;
+    if (plan.missing.length) console.warn('항구 자리를 찾지 못했어요:', plan.missing.join(', '));
+  } catch (e) {
+    console.warn('항구 자리를 정하지 못했어요:', e);
+  }
   let ferry = null;
   try {
     const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
-    ferry = createFerry(ctx, { material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read });
+    // 물살의 방향: 물가 바로 옆은 물살이 0이라서(기슭에서 잦아들어요), 그럴 때는 둘레의 더 깊은 물에서 읽어요.
+    const flowAt = (x, z) => {
+      let q = model.sample(x, z);
+      if (Math.hypot(q.flowX || 0, q.flowZ || 0) > 0.02) return [q.flowX, q.flowZ];
+      for (const r of [6, 12, 25, 50]) {
+        for (let k = 0; k < 8; k++) {
+          q = model.sample(x + Math.cos((k * Math.PI) / 4) * r, z + Math.sin((k * Math.PI) / 4) * r);
+          if (Math.hypot(q.flowX || 0, q.flowZ || 0) > 0.05) return [q.flowX, q.flowZ];
+        }
+      }
+      return [0, 0];
+    };
+    ferry = createFerry(ctx, { material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read, sites, flowAt });
     if (ferry) {
-      group.add(ferry.pier);
-      ctx.scene.add(ferry.boat);
+      group.add(...ferry.piers);
+      ferry.boats.forEach((b) => ctx.scene.add(b));
       if (ferry.wake) ctx.scene.add(ferry.wake);
       ctx.boat = ferry.api;
     }
   } catch (e) {
     console.warn('잔교와 배를 만들지 못했어요:', e);
   }
+  // 걸어 다니는 땅: 건물 둘레(walkRadius)는 지형 모형의 땅이고, 그 밖(항구 둘레와 배를 대고 내린 자리 둘레)은
+  // 화면에 그려진 땅이에요(멀리서는 그려진 땅이 성겨서 모형과 달라요. 발은 눈에 보이는 땅을 디뎌요).
+  let mart = null;
+  const farGround = (x, z) => Math.max(read(x, z)?.y ?? -Infinity, mart?.standAt(x, z) ?? -Infinity);
   const footing = {
-    terrain: terrainAt,
-    dry: (x, z) => Math.hypot(x, z) <= O.walkRadius && dryAt(x, z),
+    terrain: (x, z) => (Math.hypot(x, z) <= O.walkRadius ? terrainAt(x, z) : farGround(x, z)),
+    dry: (x, z) => {
+      if (Math.hypot(x, z) <= O.walkRadius) return dryAt(x, z);
+      if (!ferry?.zoneAt(x, z) || ferry.onFarPier(x, z)) return false;
+      return (read(x, z)?.depth ?? -1) >= 0;
+    },
     surfaces: [...(stairwell?.surfaces ?? []), ...(ferry?.surfaces ?? [])],
     solids: [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])],
   };
@@ -250,12 +291,14 @@ export function create(ctx) {
   } catch (e) {
     console.warn('흙길과 가로등을 만들지 못했어요:', e);
   }
-  // ── 대형마트(겉모습만). 멀리 있어서 화면에 그려진 땅 그물눈 위에 앉혀요.
+  // ── 대형마트 이니티움(겉모습만). 한강 북쪽 기슭에, 화면에 그려진 땅 그물눈 위에 앉혀요.
   const meshInfo = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6] };
-  let mart = null;
   try {
-    mart = createMart(ctx, { model, groundY, siteH, material: shading.facade, mesh: meshInfo, uniforms: shading.facade.uniforms });
-    if (mart) group.add(mart.object3d);
+    mart = createMart(ctx, { site: martAt, groundAt: (x, z) => read(x, z)?.y ?? terrainAt(x, z), material: shading.facade, uniforms: shading.facade.uniforms });
+    if (mart) {
+      group.add(mart.object3d);
+      mart.walls.forEach((w, i) => ctx.collision?.setDynamic?.(`mart:${i}`, w)); // 벽과 바깥 매대에는 부딪혀요
+    }
   } catch (e) {
     console.warn('대형마트를 만들지 못했어요:', e);
   }
@@ -278,13 +321,14 @@ export function create(ctx) {
   } catch (e) {
     console.warn('지도를 만들지 못했어요:', e);
   }
+  // 잔교 끝 등과 뱃머리 횃불은 여러 항구에 흩어져 있어요. 맨 앞 ROAM 자리에는 보는 사람에게 가까운 것만 매 장면 골라 넣어요.
+  const ROAM = 4;
   {
-    // 잔교 끝 등과 뱃머리 등을 맨 앞에 둬요(뱃머리 등은 1번 자리이고 배를 따라 매 장면 옮겨요).
-    const lamps = [...(ferry?.lamps ?? []), ...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS);
+    const lamps = [...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS - ROAM);
     const u = shading.facade.uniforms;
     lamps.forEach((l, i) => {
-      u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
-      u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
+      u.uLampPos.value[ROAM + i].set(l.x, l.y, l.z, l.radius);
+      u.uLampCol.value[ROAM + i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
     });
     (stairwell?.windows ?? []).slice(0, FACADE_WINDOWS).forEach((w, i) => {
       u.uWinPos.value[i].set(w.x, w.y, w.z, w.area);
@@ -297,22 +341,13 @@ export function create(ctx) {
   try {
     const keepTrees = O.lanes?.keepTrees ?? 1.2;
     trees = createTrees(ctx, {
-      model, groundY, siteH, shading, clear: mart ? [mart.clearRect] : [],
-      // 흙길 위와 길섶에는 나무가 서지 않아요(덤불은 길 위에만 없어요).
-      keepOff: lanes ? (x, z, bush) => lanes.index.edge(x, z) < (bush ? 0.3 : keepTrees) : null,
+      model, groundY, siteH, shading,
+      // 흙길 위와 길섶에는 나무가 서지 않아요(덤불은 길 위에만 없어요). 이니티움의 터와 앞마당에도요.
+      keepOff: (x, z, bush) => (lanes ? lanes.index.edge(x, z) < (bush ? 0.3 : keepTrees) : false) || (mart ? mart.inYard(x, z, 2) : false),
     });
     if (trees) group.add(trees.object3d);
   } catch (e) {
     console.warn('나무를 만들지 못했어요:', e);
-  }
-
-  // ── 여의도 선착장(나무 잔교와 나룻배)
-  let pier = null;
-  try {
-    pier = createPier(ctx, { model, groundY, siteH, shading, mesh: meshInfo });
-    if (pier) group.add(pier.object3d);
-  } catch (e) {
-    console.warn('선착장을 만들지 못했어요:', e);
   }
 
   // ── 하늘: 위로 갈수록 파래지는 둥근 지붕. 늘 보는 사람을 감싸고, 가장 먼 곳에 그려요.
@@ -338,18 +373,25 @@ export function create(ctx) {
   let since = 0;
   function update(dt) {
     shading.update(ctx, dt);
-    pier?.update(dt);
     mart?.update(dt);
     flag?.update(dt);
     stairwell?.update(dt);
     units?.update(dt);
     bath?.update(dt);
     ferry?.update(dt);
-    if (ferry?.lamps) {
-      // 뱃머리 횃불: 배를 따라 움직이고 불빛이 일렁여요.
-      const l = ferry.lamps[1], u = shading.facade.uniforms;
-      u.uLampPos.value[1].set(l.x, l.y, l.z, l.radius);
-      u.uLampCol.value[1].set(l.color[0], l.color[1], l.color[2], 0);
+    if (ferry) {
+      // 잔교 끝 등과 뱃머리 횃불 가운데 보는 사람에게 가까운 것부터 ROAM개만 빛을 비춰요(횃불은 배를 따라 움직이고 일렁여요).
+      const u = shading.facade.uniforms, c = ctx.camera.position;
+      const all = ferry.lamps();
+      for (const l of all) l.d2 = (l.x - c.x) ** 2 + (l.z - c.z) ** 2;
+      all.sort((a, b) => a.d2 - b.d2);
+      for (let i = 0; i < ROAM; i++) {
+        const l = all[i];
+        if (l && l.d2 < 250 * 250) {
+          u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
+          u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], 0);
+        } else u.uLampCol.value[i].set(0, 0, 0, 0);
+      }
     }
     sky.position.copy(ctx.camera.position);
     since += dt;
