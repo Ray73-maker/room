@@ -250,6 +250,34 @@ try {
   await frames(page, 4);
   const ground = await feetNow();
   check('1층 출입문으로 나가 땅에 섬', outDoor && ground < -5.3 && ground > -6.2, `x=${(await pose(page)).x.toFixed(2)} feet=${ground.toFixed(2)}`);
+  // ── 1·2층 빈 집(2026-12-16): 계단참에서 현관문을 열고 들어가 불을 켜요. 층이 겹쳐도 그 층의 벽만 막아요.
+  if (await page.evaluate(() => !!window.__room.units)) {
+    for (const [id, y, name] of [['2f', -2.66, '2층'], ['1f', -5.32, '1층']]) {
+      await setPose(page, { x: 1.01, z: -0.6, yaw: Math.PI, pitch: -0.1, feet: y });
+      await frames(page, 4);
+      await page.keyboard.press('KeyE');
+      const opened = await until(page, (k) => window.__room.units.floors[k].doorT() > 0.99, id, 20000);
+      check(`${name} 빈 집 현관문이 열림`, opened);
+      await page.keyboard.down('KeyW');
+      const went = await until(page, () => window.__room.player.getPose().z > 1.2, null, 45000);
+      await page.keyboard.up('KeyW');
+      check(`${name} 빈 집에 걸어 들어감`, went && Math.abs((await feetNow()) - y) < 0.05, `z=${(await pose(page)).z.toFixed(2)} feet=${(await feetNow()).toFixed(2)}`);
+      await setPose(page, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.7, feet: y });
+      await frames(page, 4);
+      await page.keyboard.press('KeyE');
+      const key = id === '2f' ? 'unit.2f.light.desk' : 'unit.1f.light.hall';
+      const lit = await until(page, (k) => window.__room.state.get(k) === true, key, 5000);
+      const level = await until(page, (k) => window.__room.units.floors[k].lampLevel()[0] > 0.99, id, 5000);
+      check(`${name} 빈 집 스위치로 불을 켬`, lit && level);
+      // 3층 방의 책상이 있는 자리를 지나 동쪽 벽까지 걸어가요(벽은 뚫지 못해요).
+      await setPose(page, { x: 1.6, z: 2.6, yaw: -Math.PI / 2, pitch: 0, feet: y });
+      await page.keyboard.down('KeyW');
+      await page.waitForTimeout(4000);
+      await page.keyboard.up('KeyW');
+      const pe = await pose(page);
+      check(`${name} 빈 집: 위층 가구에 막히지 않고 벽에서 멈춤`, pe.x > 3.3 && pe.x < 3.8 && Math.abs((await feetNow()) - y) < 0.05, `x=${pe.x.toFixed(2)} feet=${(await feetNow()).toFixed(2)}`);
+    }
+  } else check('1·2층 빈 집이 있음', false);
   // ── 집 앞 강변길과 가로등(2026-12-16): 길 두 갈래와 약 9 m마다 선 낮은 길등. 기둥에는 부딪혀요.
   const laneInfo = await page.evaluate(() => {
     const c = window.__room, L = c.lanes;

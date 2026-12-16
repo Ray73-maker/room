@@ -207,6 +207,8 @@ function footprints(layout) {
   const out = [];
   if (R.desk) out.push({ x0: -p, x1: R.desk.x1 + e, z0: (R.desk.z0 ?? 0) - e, z1: R.desk.z1 + e });
   if (R.bed) out.push({ x0: R.bed.x0 - e, x1: -p, z0: (R.bed.z0 ?? 0) - e, z1: R.bed.z1 + e });
+  // 침대 방이 남쪽으로 더 나온 곳의 동쪽 바깥벽 자리(이 벽 밑에도 땅이 아니라 건물이 있어요)
+  if (R.desk && R.bed) out.push({ x0: -p, x1: -p + e, z0: R.desk.z1 + e, z1: R.bed.z1 + e });
   return out;
 }
 

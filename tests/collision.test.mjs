@@ -453,3 +453,35 @@ test('건물 밖: 땅과 계단실 바닥에 서고, 물에는 못 들어가요'
   assert.equal(col.groundAt(1.5, -4, 0.06), -Infinity, '바닥판이 없는 곳(난간 너머)');
   assert.equal(col.groundAt(1, 1), 0, '건물 안은 늘 방 바닥');
 });
+
+test('층이 겹쳐요: 방(3층)의 벽과 가구는 3층 높이에서만 막고, 아래층 빈 집은 그 층에서만 막아요', async () => {
+  const { unitPlan } = await import('../src/outside/units.js');
+  const col = createCollision(layout);
+  const plan = unitPlan(layout);
+  col.setOutside({ surfaces: plan.floors.flatMap((F) => F.surfaces) });
+  for (const F of plan.floors) for (const { id, ...shape } of F.shapes) col.setDynamic(id, shape);
+  const y2 = layout.BUILDING.second, y1 = layout.BUILDING.ground;
+  const desk = FURNITURE.desk, cx = (desk.x0 + desk.x1) / 2, cz = (desk.z0 + desk.z1) / 2;
+  // 책상 자리: 3층에서는 막히고(높이를 안 줘도 방 높이로 봐요), 2층·1층에서는 비어 있어요.
+  assert.equal(col.isFree(cx, cz, R, 0.06), false);
+  assert.equal(col.isFree(cx, cz, R), false);
+  assert.equal(col.isFree(cx, cz, R, y2 + 0.06), true);
+  assert.equal(col.isFree(cx, cz, R, y1 + 0.06), true);
+  // 발밑: 같은 자리라도 발 높이에 따라 그 층 바닥을 디뎌요.
+  assert.equal(col.groundAt(1, 1, 0.06), 0);
+  assert.ok(close(col.groundAt(1, 1, y2 + 0.06), y2));
+  assert.ok(close(col.groundAt(1, 1, y1 + 0.06), y1));
+  // 2층 현관문 자리(북쪽 벽의 문 구멍)는 2층에서 지나갈 수 있고, 그 옆 벽은 막혀요. 바깥벽 밖으로는 못 나가요.
+  const mid = (EXIT.a0 + EXIT.a1) / 2;
+  assert.equal(col.isFree(mid, -T_EXT / 2, R, y2 + 0.06), true);
+  assert.equal(col.isFree(EXIT.a1 + 0.4, -T_EXT / 2, R, y2 + 0.06), false);
+  const out = walk(col, { x: 2, z: 2 }, [1, 0], 6);
+  assert.ok(out.x < D.x1 - R + 1e-3, '3층에서 동쪽 벽을 뚫었어요');
+  let p = { x: 2, z: 2 };
+  for (let i = 0; i < 400; i++) p = col.move(p.x, p.z, p.x + 0.03, p.z, R, y2 + 0.06);
+  assert.ok(p.x < D.x1 - R + 1e-3, `2층에서 동쪽 벽을 뚫었어요 (${p.x})`);
+  // 1층: 남쪽 유리벽에서 멈춰요(처마 밑으로 그냥 걸어 나가지 못해요).
+  p = { x: 2, z: 2 };
+  for (let i = 0; i < 400; i++) p = col.move(p.x, p.z, p.x, p.z + 0.03, R, y1 + 0.06);
+  assert.ok(p.z < plan.lines.gzS1 - R + 0.07, `1층 유리벽을 뚫었어요 (${p.z})`);
+});

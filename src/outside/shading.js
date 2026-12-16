@@ -723,6 +723,164 @@ void main() {
 }`;
 
 // 가로등 밑동의 그늘: 기둥이 땅에 닿은 자리를 조금 어둡게 해서 땅에 선 것처럼 보이게 해요(같은 둥근 그물을 써요).
+/** 빈 집(1·2층) 재질이 한 층에서 다루는 등과 창의 수 */
+export const ROOM_LAMPS = 2;
+export const ROOM_WINDOWS = 8;
+
+// 빈 집(1·2층)의 방 안: 창으로 드는 하늘빛과 햇빛 자국, 그 방의 천장 등만 받아요(src/outside/units.js).
+// 한 층에 방이 둘일 수 있어서(uRoomBox), 빛은 같은 방에만 바로 닿고 옆방에는 사이 문틀로 조금만 새요.
+const ROOM_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+#define LAMPS ${ROOM_LAMPS}
+#define WINS ${ROOM_WINDOWS}
+uniform vec4 uLampPos[LAMPS]; // 자리와 닿는 거리(w가 0이면 없는 등)
+uniform vec4 uLampCol[LAMPS]; // 빛깔·세기, w는 켜진 정도(0~1)
+uniform float uLampRoom[LAMPS]; // 등이 있는 방(0 또는 1)
+uniform vec4 uWinPos[WINS]; // 창의 방 안쪽 면 가운데와 넓이(w가 0이면 없는 창)
+uniform vec4 uWinNrm[WINS]; // 창이 방 안쪽을 보는 방향(xyz)과 하늘이 보이는 정도(w)
+uniform vec4 uWinExt[WINS]; // 반 너비, 반 높이, 방 번호, 벽 두께(해가 비스듬하면 창턱·처마에 가려요)
+uniform vec4 uRoomBox[2]; // 방의 자리(x0, x1, z0, z1). x0 > x1이면 없는 방
+uniform vec4 uDoorway; // 두 방 사이 문틀 가운데(w가 0이면 없음)
+uniform float uFill[2]; // 창으로 든 햇빛이 한 번 되비쳐 방을 채우는 양(방마다)
+varying vec3 vColor;
+varying vec3 vN;
+varying vec3 vWorld;
+varying vec2 vMat;
+
+// 이 점이 어느 방에 있는지(0 또는 1). 둘째 방 상자 안이면 1이에요.
+float roomOf(vec3 q) {
+  vec4 b = uRoomBox[1];
+  return (b.x <= b.y && q.x >= b.x && q.x <= b.y && q.z >= b.z && q.z <= b.w) ? 1.0 : 0.0;
+}
+// 옆방의 빛이 사이 문틀로 새어 드는 정도: 문틀을 작은 빛 판으로 봐요.
+float spill(vec3 n, vec3 from) {
+  if (uDoorway.w <= 0.0) return 0.0;
+  vec3 a = uDoorway.xyz - from;
+  vec3 d = uDoorway.xyz - vWorld;
+  float r2 = dot(d, d);
+  return 0.6 * (0.25 + 0.75 * max(dot(n, d * inversesqrt(max(r2, 1e-4))), 0.0)) / ((1.0 + dot(a, a) * 0.5) * (1.0 + r2));
+}
+
+void main() {
+  vec3 n = normalize(vN);
+  float m = floor(vMat.x + 0.5);
+  bool horiz = abs(n.y) > 0.6;
+  vec2 uv = horiz ? vWorld.xz : vec2(abs(n.x) > 0.6 ? vWorld.z : vWorld.x, vWorld.y);
+  vec3 base = vColor;
+  float dist = length(vWorld - cameraPosition);
+  float my = roomOf(vWorld + n * 0.04);
+
+  // 고르게 도는 빛은 조금뿐이에요(창 둘레와 등 밑이 밝고 구석은 어두워요).
+  vec3 light = uAmb * (0.03 + 0.012 * n.y) * RECIPROCAL_PI;
+  float sky = 0.0, sun = 0.0;
+  float ndl = max(dot(n, uSunDir), 0.0);
+  for (int i = 0; i < WINS; i++) {
+    vec4 p = uWinPos[i];
+    if (p.w <= 0.0) continue;
+    vec3 N = uWinNrm[i].xyz;
+    vec4 ext = uWinExt[i];
+    bool same = abs(ext.z - my) < 0.5;
+    // 하늘빛: 창을 하늘빛 판으로 봐요. 창에 가깝고 창을 마주 보는 면일수록 밝아요.
+    vec3 d = p.xyz - vWorld;
+    float r2 = dot(d, d);
+    vec3 l = d * inversesqrt(max(r2, 1e-4));
+    float e = uWinNrm[i].w * p.w * max(dot(-l, N), 0.0) * max(dot(n, l), 0.0) / (r2 + 0.5 * p.w);
+    sky += same ? e : uWinNrm[i].w * p.w * 0.12 * spill(n, p.xyz);
+    // 햇빛 자국: 이 점에서 해 쪽으로 그은 선이 창 구멍(안쪽 면과 바깥 면 둘 다)을 지나면 햇빛이 닿아요.
+    float dn = dot(uSunDir, N);
+    if (same && ndl > 0.0 && dn < -0.02) {
+      float t = dot(p.xyz - vWorld, N) / dn;
+      if (t > 0.0) {
+        vec3 T = vec3(N.z, 0.0, -N.x);
+        vec3 h = vWorld + uSunDir * t - p.xyz;
+        vec3 h2 = h + uSunDir * (ext.w / -dn);
+        float soft = 0.006 + 0.012 * t; // 멀수록 가장자리가 흐려져요
+        float in1 = min(ext.x - abs(dot(h, T)), ext.y - abs(h.y));
+        float in2 = min(ext.x + 0.6 * ext.w - abs(dot(h2, T)), ext.y - abs(h2.y));
+        sun = max(sun, smoothstep(0.0, soft, in1) * smoothstep(0.0, soft, in2));
+      }
+    }
+  }
+  light += uAmb * RECIPROCAL_PI * RECIPROCAL_PI * sky;
+  light += uSun * RECIPROCAL_PI * (ndl * sun + (my > 0.5 ? uFill[1] : uFill[0]) * (0.75 + 0.25 * n.y));
+  // 천장 등
+  float glow = 0.0, nearest = 1e9;
+  for (int i = 0; i < LAMPS; i++) {
+    vec4 p = uLampPos[i];
+    vec4 c = uLampCol[i];
+    if (p.w <= 0.0) continue;
+    vec3 d = p.xyz - vWorld;
+    float r = length(d);
+    if (r < nearest) { nearest = r; glow = c.w; }
+    float fall = clamp(1.0 - r / p.w, 0.0, 1.0);
+    bool same = abs(uLampRoom[i] - my) < 0.5;
+    float direct = fall * fall * (0.2 + 0.8 * max(dot(n, d / max(r, 1e-3)), 0.0)) / (1.0 + r * r);
+    // 등빛이 벽과 바닥에 되비쳐 방을 고르게 채우는 양을 조금 더해요.
+    light += c.rgb * c.w * (same ? direct + 0.035 : 0.5 * spill(n, p.xyz));
+  }
+  vec3 col;
+  if (m == 1.0) {
+    // 나무 바닥: 판마다 색이 조금씩 다르고 길이 방향으로 결이 나 있어요.
+    float a = horiz ? vWorld.x : uv.x;
+    float along = horiz ? vWorld.z : uv.y;
+    float row = floor(a / 0.12);
+    float board = hash12(vec2(row, floor((along + row * 0.77) / 1.2)));
+    float grain = vnoise(vec2(a * 60.0, along * 1.4));
+    vec2 f = vec2(fract(a / 0.12), fract((along + row * 0.77) / 1.2));
+    float seam = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.02, min(f.x, 1.0 - f.x))) - 0.18 * (1.0 - smoothstep(0.0, 0.003, min(f.y, 1.0 - f.y)));
+    col = base * (0.84 + 0.2 * board + 0.14 * (grain - 0.5)) * seam * light;
+    // 바닥에 비친 창빛(니스 칠한 나무)
+    vec3 V = normalize(vWorld - cameraPosition);
+    float fr = 0.03 + 0.5 * pow(1.0 - max(dot(-V, n), 0.0), 5.0);
+    col += fr * uAmb * RECIPROCAL_PI * RECIPROCAL_PI * sky * 0.6;
+  } else if (m == 4.0) {
+    // 등 판: 가장 가까운 등이 켜진 만큼 빛나요.
+    col = base * (0.6 * light + vec3(2.3, 2.15, 1.9) * glow);
+  } else if (m == 6.0) {
+    col = base * (0.93 + 0.07 * vnoise(uv * 23.0) + 0.05 * (hash12(floor(uv * 90.0)) - 0.5)) * light;
+  } else if (m == 5.0) {
+    col = base * (0.97 + 0.03 * vnoise(uv * 3.0)) * light;
+  } else {
+    col = base * light;
+  }
+  gl_FragColor = vec4(aerial(col, dist), 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// 창 유리(빈 집, 1층 유리벽): 비스듬히 보면 하늘이 비치고 똑바로 보면 안이 들여다보여요.
+const GLASS_VERT = /* glsl */ `
+#include <common>
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vN = normalize(mat3(modelMatrix) * normal);
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const GLASS_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vec3 n = normalize(vN); // 바깥을 보는 쪽
+  vec3 V = normalize(vWorld - cameraPosition);
+  bool fromInside = dot(n, V) > 0.0;
+  if (fromInside) n = -n;
+  vec3 R = reflect(V, n);
+  vec3 sky = R.y > 0.0 ? mix(uHorizon, uZenith, clamp(R.y * 1.6, 0.0, 1.0)) : mix(uHorizon * 0.55, uAmb * 0.1, clamp(-R.y * 3.0, 0.0, 1.0));
+  float fr = 0.05 + 0.95 * pow(1.0 - max(dot(-V, n), 0.0), 5.0);
+  // 안에서 보면 유리에 비치는 것은 어두운 방이라 거의 안 보여요.
+  vec3 col = fromInside ? uAmb * 0.03 : sky;
+  float a = fromInside ? 0.04 + 0.3 * fr : 0.1 + 0.8 * fr;
+  gl_FragColor = vec4(aerial(col, length(vWorld - cameraPosition)), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 const SHADE_FRAG = /* glsl */ `
 varying vec3 vP;
 varying vec3 vWorld;
@@ -858,5 +1016,18 @@ export function createOutsideShading(hazeDist) {
       wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
     }
   }
-  return { terrain, bark, card, sky, facade, foam, lane, pool, shade, uniforms: u, update };
+  // 빈 집 한 층의 방 안 재질(층마다 등과 창이 달라서 따로 만들어요). 해와 하늘 값은 함께 써요.
+  const room = () => make(FACADE_VERT, ROOM_FRAG, {
+    uLampPos: { value: Array.from({ length: ROOM_LAMPS }, () => new Vector4()) },
+    uLampCol: { value: Array.from({ length: ROOM_LAMPS }, () => new Vector4()) },
+    uLampRoom: { value: new Array(ROOM_LAMPS).fill(0) },
+    uWinPos: { value: Array.from({ length: ROOM_WINDOWS }, () => new Vector4()) },
+    uWinNrm: { value: Array.from({ length: ROOM_WINDOWS }, () => new Vector4()) },
+    uWinExt: { value: Array.from({ length: ROOM_WINDOWS }, () => new Vector4()) },
+    uRoomBox: { value: [new Vector4(1, -1, 1, -1), new Vector4(1, -1, 1, -1)] },
+    uDoorway: { value: new Vector4() },
+    uFill: { value: [0, 0] },
+  }, { vertexColors: true });
+  const glass = make(GLASS_VERT, GLASS_FRAG, {}, { transparent: true, depthWrite: false, side: DoubleSide, forceSinglePass: true });
+  return { terrain, bark, card, sky, facade, foam, lane, pool, shade, room, glass, uniforms: u, update };
 }

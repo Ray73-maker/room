@@ -77,7 +77,8 @@ export function createStairwell(ctx, { material, terrainAt }) {
   const door = ctx.layout.DOORS.find((d) => d.id === 'exit');
   const jamb = (ctx.layout.DOOR_SPEC?.jamb ?? 0.05) + 0.03;
   k.wall('x', z1 - 0.02, -1, ix0, ix1, B.ground, ceil, 0.02,
-    door ? [{ a0: door.a0 - jamb, a1: door.a1 + jamb, y0: levels[0] - 0.01, y1: levels[0] + door.head + jamb }] : [], plaster);
+    // 층마다 현관문 자리(3층은 방의 현관문, 2층·1층은 빈 집의 현관문: src/outside/units.js)
+    door ? levels.map((y) => ({ a0: door.a0 - (y === levels[0] ? jamb : 0), a1: door.a1 + (y === levels[0] ? jamb : 0), y0: y - 0.01, y1: y + door.head + (y === levels[0] ? jamb : 0) })) : [], plaster);
 
   // ── 가운데 벽(두 계단 사이)과 그 위 손잡이
   k.box(mw0, mw1, B.ground, ceil, zR, zL, plaster);
@@ -142,12 +143,8 @@ export function createStairwell(ctx, { material, terrainAt }) {
   }
   // 1층 계단 밑 창고 벽(동쪽 계단 밑): 그 밑으로는 들어가지 못해요.
   k.box(mw1, ix1, B.ground, B.second - B.slab, zL - 0.08, zL, plaster);
-  // 2층 집 현관문(장식, 열리지 않아요)과 1층 우편함
+  // 1층 우편함(2층·1층 집의 현관문은 src/outside/units.js가 만들어요)
   {
-    const d0 = door ? door.a0 : 0.56, d1 = door ? door.a1 : 1.46, y = B.second;
-    k.box(d0 - 0.06, d1 + 0.06, y, y + 2.16, z1 - 0.07, z1 - 0.02, look(MAT.metal, 0x6d6f70, true));
-    k.box(d0, d1, y, y + 2.1, z1 - 0.09, z1 - 0.07, look(MAT.metal, 0x4b4d4f, true));
-    k.box(d1 - 0.16, d1 - 0.06, y + 0.98, y + 1.02, z1 - 0.13, z1 - 0.09, look(MAT.metal, 0xc9c9c6, true));
     const mx = ix0 + 0.03;
     for (let j = 0; j < 3; j++) {
       const zc = -0.75 - j * 0.3;

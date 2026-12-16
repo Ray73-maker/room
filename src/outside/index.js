@@ -14,6 +14,7 @@ import { createMart } from './mart.js';
 import { createFlag } from './flag.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
+import { createUnits } from './units.js';
 import { createFerry, gridReader } from './ferry.js';
 import { createLanes } from './lanes.js';
 import { createLamps, lampSpots } from './lamps.js';
@@ -167,18 +168,32 @@ export function create(ctx) {
   } catch (e) {
     console.warn('잔교와 배를 만들지 못했어요:', e);
   }
-  ctx.collision?.setOutside?.({
+  const footing = {
     terrain: terrainAt,
     dry: (x, z) => Math.hypot(x, z) <= O.walkRadius && dryAt(x, z),
     surfaces: [...(stairwell?.surfaces ?? []), ...(ferry?.surfaces ?? [])],
     solids: [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])],
-  });
+  };
+  ctx.collision?.setOutside?.(footing);
   let building = null;
   try {
-    building = createBuilding(ctx, { material: shading.facade });
+    building = createBuilding(ctx, { material: shading.facade, glass: shading.glass });
     group.add(building.object3d);
   } catch (e) {
     console.warn('건물 겉을 만들지 못했어요:', e);
+  }
+  // ── 1·2층 빈 집(2026-12-16). 문과 스위치를 누를 수 있어야 해서 바깥 묶음(누르기 광선 제외) 밖에 둬요.
+  let units = null;
+  try {
+    units = createUnits(ctx, { room: shading.room, facade: shading.facade });
+    units.object3d.userData.skipGI = true; // 방(3층) 안 빛 계산에는 끼지 않아요
+    units.object3d.userData.noAO = true;
+    ctx.scene.add(units.object3d);
+    footing.surfaces.push(...units.surfaces);
+    ctx.collision?.setOutside?.(footing);
+    ctx.units = units.api;
+  } catch (e) {
+    console.warn('빈 집을 만들지 못했어요:', e);
   }
   // ── 흙길과 가로등(2026-12-16): 사용자가 지도에 그린 길을 그려진 땅 위에 띠로 얹고, 약 9 m마다 등을 세워요.
   let lanes = null, lamps = null;
@@ -307,6 +322,7 @@ export function create(ctx) {
     mart?.update(dt);
     flag?.update(dt);
     stairwell?.update(dt);
+    units?.update(dt);
     ferry?.update(dt);
     sky.position.copy(ctx.camera.position);
     since += dt;

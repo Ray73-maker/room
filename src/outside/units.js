@@ -282,7 +282,7 @@ export function createUnits(ctx, { room, facade }) {
     for (const w of F.walls) {
       for (const h of w.holes) {
         if (h.kind !== 'window') continue;
-        const n0 = w.at + w.out * 0.025, n1 = w.at - w.out * (w.depth - 0.04);
+        const n0 = w.at + w.out * 0.025, n1 = w.at - w.out * (w.depth - 0.035); // 창틀 아랫살에 닿을 때까지
         const t0 = Math.min(n0, n1), t1 = Math.max(n0, n1);
         if (w.axis === 'x') k.box(h.a0 - 0.02, h.a1 + 0.02, h.y0 - 0.025, h.y0 + 0.012, t0, t1, trim);
         else k.box(t0, t1, h.y0 - 0.025, h.y0 + 0.012, h.a0 - 0.02, h.a1 + 0.02, trim);

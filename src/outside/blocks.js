@@ -12,13 +12,14 @@ export function createBlocks() {
   const pos = [], nor = [], col = [], mat = [];
   const m4 = new Matrix4(), q = new Quaternion(), one = new Vector3(1, 1, 1), zAxis = new Vector3(0, 0, 1);
 
-  // look: 재질 하나, 또는 면의 바깥 방향(nx, ny, nz)을 받아 재질을 돌려주는 함수
+  // look: 재질 하나, 또는 면의 바깥 방향(nx, ny, nz)을 받아 재질(없으면 null)을 돌려주는 함수
   function push(g, lk) {
     const geo = g.index ? g.toNonIndexed() : g;
     const p = geo.attributes.position.array, n = geo.attributes.normal.array;
     for (let i = 0; i < p.length; i += 9) {
       // 삼각형 하나: 법선은 세 꼭짓점이 같아요(상자 면).
       const L = typeof lk === 'function' ? lk(n[i], n[i + 1], n[i + 2]) : lk;
+      if (!L) continue; // 재질 함수가 아무것도 돌려주지 않은 면은 만들지 않아요(문틀의 한쪽 면만 쓸 때)
       for (let k = 0; k < 9; k += 3) {
         pos.push(p[i + k], p[i + k + 1], p[i + k + 2]);
         nor.push(n[i + k], n[i + k + 1], n[i + k + 2]);
