@@ -4,7 +4,7 @@
 // 수건걸이, 환풍기, 천장 등과 문 옆 스위치, 서쪽 벽 높은 곳의 작은 불투명 창. 바깥은 건물과 같은 콘크리트예요.
 // 3층 문은 벽 구멍과 방 쪽 문틀을 방 코드(src/world/doors.js, DOORS의 'bath')가 만들고, 문짝과 화장실 쪽은 여기서 만들어요.
 // 배치 값은 src/layout.js의 BUILDING.bath예요.
-import { BoxGeometry, CircleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, CircleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { buildingLines } from './units.js';
 
@@ -285,9 +285,39 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     const s = sinkAt(F), sz = (s.z0 + s.z1) / 2;
     k.box(x0, x0 + s.depth, fy + 0.45, fy + 0.8, s.z0, s.z1, porcelain);
     k.box(x0 + s.depth - 0.002, x0 + s.depth + 0.002, fy + 0.5, fy + 0.75, sz - 0.001, sz + 0.001, dark); // 두 짝 사이 틈
-    k.box(x0, x0 + s.depth + 0.01, fy + 0.8, fy + 0.84, s.z0 - 0.01, s.z1 + 0.01, porcelain);
-    cyl(1, 0.004, [x0 + 0.25, fy + 0.84, sz], null, look(MAT.plaster, 0xe2e5e6, true), 0.14, 0.18, 28);
-    cyl(0.018, 0.004, [x0 + 0.25, fy + 0.8425, sz], null, dark);
+    // 상판은 그릇 둘레만 남기고(네 토막), 그 안에 비탈진 네 벽과 바닥으로 오목한 그릇을 만들어요
+    // (처음에는 상판 위에 납작한 원판만 그려서 평평해 보였어요. 2026-12-16 사용자: 「세면대가 평평해보여요」).
+    {
+      const tx0 = x0, tx1 = x0 + s.depth + 0.01, tz0 = s.z0 - 0.01, tz1 = s.z1 + 0.01, ty0 = fy + 0.8, ty1 = fy + 0.84;
+      const bx0 = x0 + 0.11, bx1 = x0 + s.depth - 0.025, bz0 = s.z0 + 0.045, bz1 = s.z1 - 0.045; // 그릇 입구
+      const deep = 0.105, inX = 0.05, inZ = 0.06; // 깊이, 바닥이 입구보다 안으로 들어온 만큼
+      k.box(tx0, bx0, ty0, ty1, tz0, tz1, porcelain);
+      k.box(bx1, tx1, ty0, ty1, tz0, tz1, porcelain);
+      k.box(bx0, bx1, ty0, ty1, tz0, bz0, porcelain);
+      k.box(bx0, bx1, ty0, ty1, bz1, tz1, porcelain);
+      const A = [[bx0, ty1, bz0], [bx1, ty1, bz0], [bx1, ty1, bz1], [bx0, ty1, bz1]]; // 입구 네 귀
+      const yb = ty1 - deep;
+      const Bq = [[bx0 + inX, yb, bz0 + inZ], [bx1 - inX, yb, bz0 + inZ], [bx1 - inX, yb, bz1 - inZ], [bx0 + inX, yb, bz1 - inZ]]; // 바닥 네 귀
+      const quads = [];
+      for (let i = 0; i < 4; i++) { const j = (i + 1) % 4; quads.push([A[i], A[j], Bq[j], Bq[i]]); }
+      quads.push([Bq[0], Bq[1], Bq[2], Bq[3]]);
+      const pos = [];
+      const centre = [(bx0 + bx1) / 2, ty1, (bz0 + bz1) / 2];
+      for (const q of quads) {
+        // 면이 그릇 안쪽(가운데 위)을 보게 감는 방향을 맞춰요.
+        const [p, r, t] = q;
+        const ux = r[0] - p[0], uy = r[1] - p[1], uz = r[2] - p[2], vx = t[0] - p[0], vy = t[1] - p[1], vz = t[2] - p[2];
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const toC = (centre[0] - p[0]) * nx + (centre[1] + 0.2 - p[1]) * ny + (centre[2] - p[2]) * nz;
+        const o = toC >= 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        for (const i of o) pos.push(...q[i]);
+      }
+      const g = new BufferGeometry();
+      g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+      g.computeVertexNormals();
+      k.geo(g, null, look(MAT.plaster, 0xeef0ef, true));
+      cyl(0.02, 0.004, [(bx0 + bx1) / 2, yb + 0.002, sz], null, dark); // 물 빠지는 구멍
+    }
     cyl(0.014, 0.14, [x0 + 0.06, fy + 0.91, sz], null, chrome);
     k.box(x0 + 0.06, x0 + 0.17, fy + 0.965, fy + 0.985, sz - 0.012, sz + 0.012, chrome);
     k.box(x0 + 0.04, x0 + 0.08, fy + 0.995, fy + 1.005, sz - 0.05, sz + 0.05, chrome); // 손잡이
@@ -316,8 +346,8 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     const toggle = (key) => () => ctx.state.set(key, !ctx.state.get(key));
     // 세면대 수도: 꼭지 끝에서 그릇으로 떨어지는 물줄기
     const tapKey = `bath.${F.id}.tap`;
-    const tapStream = new Mesh(new CylinderGeometry(0.005, 0.007, 0.12, 8), waterMat);
-    tapStream.position.set(x0 + 0.165, fy + 0.905, sz);
+    const tapStream = new Mesh(new CylinderGeometry(0.005, 0.007, 0.225, 8), waterMat); // 꼭지 끝에서 그릇 바닥까지
+    tapStream.position.set(x0 + 0.165, fy + 0.8525, sz);
     tapStream.visible = !!ctx.state?.get(tapKey);
     node.add(tapStream);
     ctx.state?.on(tapKey, (v) => { tapStream.visible = !!v; });

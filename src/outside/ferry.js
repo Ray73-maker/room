@@ -177,13 +177,27 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
   // 노걸이(놋좆): 양쪽 뱃전
   const lockT = F.seat.t + 0.12, lockX = (lockT * B.length) / 2, lockY = B.depth + lift + 0.05;
   for (const s of [-1, 1]) bk.box(lockX - 0.04, lockX + 0.04, lockY - 0.05, lockY + 0.13, s * halfW(lockT) - 0.04, s * halfW(lockT) + 0.04, plain(POST));
-  // 뱃머리 등불: 이물 끝 바로 뒤에 짧은 대를 세우고 갓을 씌운 작은 등을 달아요. 눈높이보다 낮아서 앞을 가리지 않아요.
-  const bowLamp = new Vector3(B.length / 2 - 0.17, B.depth + lift + 0.47, 0);
-  bk.box(bowLamp.x - 0.02, bowLamp.x + 0.02, B.depth + lift - 0.1, bowLamp.y - 0.045, -0.02, 0.02, plain(0x2b2a28));
-  bk.box(bowLamp.x - 0.04, bowLamp.x + 0.04, bowLamp.y - 0.045, bowLamp.y + 0.045, -0.04, 0.04, look(MAT.lamp, 0xffe2b0));
-  bk.box(bowLamp.x - 0.065, bowLamp.x + 0.065, bowLamp.y + 0.045, bowLamp.y + 0.065, -0.065, 0.065, plain(0x2b2a28));
-  const boatLamp = { x: 0, y: 0, z: 0, radius: 4.5, color: [1.15, 0.82, 0.48], inside: false };
+  // 뱃머리 횃불(2026-12-16, 사용자: 「뱃머리에 조그만 횟불 배치」): 이물 끝 바로 뒤에 짧은 나무 자루를 세우고
+  // 쇠 받침에 불을 붙여 둬요. 눈높이보다 낮아서 앞을 가리지 않아요. 불꽃은 따로 만들어 일렁이게 해요.
+  const bowLamp = new Vector3(B.length / 2 - 0.17, B.depth + lift + 0.44, 0);
+  bk.box(bowLamp.x - 0.016, bowLamp.x + 0.016, B.depth + lift - 0.1, bowLamp.y - 0.05, -0.016, 0.016, plain(0x4d4033));
+  bk.box(bowLamp.x - 0.035, bowLamp.x + 0.035, bowLamp.y - 0.05, bowLamp.y - 0.015, -0.035, 0.035, plain(0x2b2a28));
+  const TORCH = [1.3, 0.78, 0.36]; // 불빛(주황)
+  const boatLamp = { x: 0, y: 0, z: 0, radius: 5, color: [...TORCH], inside: false, live: true };
   const hullMesh = new Mesh(bk.build(), material);
+  const flame = (() => {
+    const fk = createBlocks();
+    // 불꽃: 겉(주황)과 속(밝은 노랑) 두 겹의 뾰족한 꼴. 등 재질의 '안쪽' 값으로 낮에도 타는 것처럼 빛나요.
+    const outer = new CylinderGeometry(0.004, 0.034, 0.13, 7);
+    fk.geo(outer, new Matrix4().makeTranslation(0, 0.065, 0), look(MAT.lamp, 0xff8a2a, true));
+    const inner = new CylinderGeometry(0.003, 0.02, 0.085, 6);
+    fk.geo(inner, new Matrix4().makeTranslation(0, 0.05, 0), look(MAT.lamp, 0xffd27a, true));
+    outer.dispose(); inner.dispose();
+    const m = new Mesh(fk.build(), material);
+    m.position.set(bowLamp.x, bowLamp.y - 0.018, 0);
+    m.name = 'outside-ferry-torch';
+    return m;
+  })();
 
   // 노: 노걸이를 축으로 휘저어요. 곧은 막대 하나가 축을 지나 바깥(s 쪽)으로 뻗고, 끝의 날이 물에 닿게
   // 아래로 기울어요. 안쪽 끝은 둥근 손잡이이고, 손이 그 자리를 쥐어요(src/character/reach.js). 손잡이는
@@ -227,7 +241,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
 
   const boat = new Group();
   boat.name = 'outside-ferry-boat';
-  boat.add(hullMesh, ...oars.map((o) => o.pivot));
+  boat.add(hullMesh, flame, ...oars.map((o) => o.pivot));
   // 방 안 빛 계산(반사광·구석 그늘)에는 끼지 않아요. 누르기 광선은 닿아야 해서 바깥 묶음(noRaycast) 밖에 따로 둬요.
   boat.userData.skipGI = true;
   boat.userData.noAO = true;
@@ -407,6 +421,11 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
     state.bob = Math.sin(t * 1.3) * 0.02 + Math.sin(t * 0.47 + 1) * 0.012;
     state.roll = Math.sin(t * 1.1) * 0.022 + Math.sin(t * 2.3 + 1) * 0.008;
     state.pitch = Math.sin(t * 0.8 + 0.5) * 0.012 - state.v * 0.006;
+    // 횃불이 일렁여요: 불꽃은 키와 기울기가, 불빛은 세기가 조금씩 흔들려요(나아갈 때는 불꽃이 뒤로 누워요).
+    const fl = 0.5 + 0.25 * Math.sin(t * 11.3) + 0.15 * Math.sin(t * 17.9 + 1.3) + 0.1 * Math.sin(t * 29.1 + 0.4);
+    flame.scale.set(0.9 + 0.2 * fl, 0.8 + 0.45 * fl, 0.9 + 0.2 * fl);
+    flame.rotation.set(0.12 * Math.sin(t * 7.1), 0, 0.1 * Math.sin(t * 5.3 + 2) + Math.min(0.5, Math.max(-0.2, state.v * 0.16)));
+    for (let i = 0; i < 3; i++) boatLamp.color[i] = TORCH[i] * (0.78 + 0.3 * fl);
     // 노: 젓는 만큼 빠르게 휘젓고, 쉴 때는 날을 물 위로 들어 둬요.
     const rowing = state.riding ? Math.min(1, Math.abs(state.v) / F.speed + Math.abs(state.w) / F.turn) : 0;
     state.row += (rowing - state.row) * (1 - Math.exp(-dt * 3));

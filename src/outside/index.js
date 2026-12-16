@@ -346,8 +346,10 @@ export function create(ctx) {
     bath?.update(dt);
     ferry?.update(dt);
     if (ferry?.lamps) {
-      const l = ferry.lamps[1];
-      shading.facade.uniforms.uLampPos.value[1].set(l.x, l.y, l.z, l.radius);
+      // 뱃머리 횃불: 배를 따라 움직이고 불빛이 일렁여요.
+      const l = ferry.lamps[1], u = shading.facade.uniforms;
+      u.uLampPos.value[1].set(l.x, l.y, l.z, l.radius);
+      u.uLampCol.value[1].set(l.color[0], l.color[1], l.color[2], 0);
     }
     sky.position.copy(ctx.camera.position);
     since += dt;
