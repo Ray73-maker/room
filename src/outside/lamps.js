@@ -71,7 +71,7 @@ export function lampSpots(lines, read, L, { blocked = () => false, onLane = () =
     };
     const spots = [];
     for (let s = phase; s <= total - 0.5; s += L.every) if (s >= 0.5) spots.push(at(s));
-    // 어느 쪽에 세울지: 강가 길은 물에 가까운 쪽(땅이 낮은 쪽), 그 밖의 길은 나아가는 쪽의 왼쪽이에요.
+    // 어느 쪽에 세울지: 강가 길은 물에 가까운 쪽(땅이 낮은 쪽), 그 밖의 길은 나아가는 쪽의 오른쪽이에요.
     let side = 1;
     if (kind === 'bollard') {
       let lo = 0, hi = 0;
@@ -85,16 +85,22 @@ export function lampSpots(lines, read, L, { blocked = () => false, onLane = () =
     }
     for (const p of spots) {
       let placed = null;
-      for (const sd of [side, -side]) {
-        for (const off of [line.half + spec.offset, line.half + 0.05, line.half - 0.25]) {
-          const x = p.x - p.tz * off * sd, z = p.z + p.tx * off * sd;
-          const r = read(x, z);
-          if (!r || r.depth < 0.45 || blocked(x, z)) continue;
-          if (off > line.half && onLane(x, z) < 0.1) continue; // 다른 길 위에는 세우지 않아요
-          placed = { x, y: r.y, z, sd };
-          break;
+      // 길섶 바깥(정한 거리, 그다음 길섶 바로 옆)을 양쪽 다 살핀 뒤에, 안 되면 길 안쪽 가장자리에 세워요.
+      const tries = [];
+      for (const off of [line.half + spec.offset, line.half + 0.12]) for (const sd of [side, -side]) tries.push([off, sd]);
+      for (const sd of [side, -side]) tries.push([line.half - 0.25, sd]);
+      for (const [off, sd] of tries) {
+        const x = p.x - p.tz * off * sd, z = p.z + p.tx * off * sd;
+        const r = read(x, z);
+        if (!r || r.depth < 0.45 || blocked(x, z)) continue;
+        if (off > line.half) {
+          if (onLane(x, z) < 0.1) continue; // 길 위(다른 길 포함)에는 세우지 않아요
+          // 둑 비탈처럼 길섶보다 많이 꺼진 자리에는 세우지 않아요(등이 기울어 묻혀요).
+          const edge = read(p.x - p.tz * line.half * sd, p.z + p.tx * line.half * sd);
+          if (edge && Math.abs(r.y - edge.y) > 0.12) continue;
         }
-        if (placed) break;
+        placed = { x, y: r.y, z, sd };
+        break;
       }
       if (!placed) continue;
       const ax = p.tz * placed.sd, az = -p.tx * placed.sd; // 등에서 길 가운데 쪽
@@ -114,17 +120,17 @@ export function lampSpots(lines, read, L, { blocked = () => false, onLane = () =
 }
 
 /**
- * 길바닥에 번진 빛의 모양: 등마다 둥근 그물(고리 4겹 × 16칸)을 그려진 땅에 붙여요. 비탈이나 물가에서도 뜨지 않아요.
+ * 길바닥에 번진 빛의 모양: 등마다 둥근 그물(고리 8겹 × 24칸)을 그려진 땅에 붙여요. 비탈이나 물가에서도 뜨지 않아요.
  * aPool: (가운데에서 잰 거리 0~1의 x·z 성분, 물낯에서 잰 높이)
  */
-export function poolGeometry(spots, read, L, lift = 0.05) {
-  const RINGS = 4, SEG = 16, per = 1 + RINGS * SEG;
+export function poolGeometry(spots, read, L, lift = 0.05, { radius = (s) => L[s.kind].pool, center = (s) => [s.px, s.pz], RINGS = 8, SEG = 24 } = {}) {
+  const per = 1 + RINGS * SEG;
   const pos = new Float32Array(spots.length * per * 3), pool = new Float32Array(spots.length * per * 3);
   const index = [];
   spots.forEach((s, n) => {
-    const R = L[s.kind].pool, base = n * per;
+    const R = radius(s), base = n * per, [cx, cz] = center(s);
     const put = (i, u, v) => {
-      const x = s.px + u * R, z = s.pz + v * R;
+      const x = cx + u * R, z = cz + v * R;
       const r = read(x, z);
       pos[(base + i) * 3] = x;
       pos[(base + i) * 3 + 1] = (r ? r.y : s.py) + lift;
@@ -162,7 +168,7 @@ export function poolGeometry(spots, read, L, lift = 0.05) {
  * read(x, z): 그려진 땅(길바닥 빛을 땅에 붙여요).
  * 돌려주는 것: { object3d, spots, solids(걸어 다닐 때 부딪히는 기둥: { x, z, radius }) }
  */
-export function createLamps(ctx, { spots, L, material, glow, read, lift = 0.03 }) {
+export function createLamps(ctx, { spots, L, material, glow, shade, read, lift = 0.03 }) {
   if (!spots.length) return null;
   const group = new Group();
   group.name = 'outside-lamps';
@@ -184,12 +190,21 @@ export function createLamps(ctx, { spots, L, material, glow, read, lift = 0.03 }
     mesh.userData.static = true;
     group.add(mesh);
   }
+  // 기둥 밑동의 그늘: 기둥 반지름의 다섯 배쯤 되는 작은 둥근 그늘
+  if (shade && read) {
+    const g = poolGeometry(spots, read, L, lift + 0.01, { radius: (s) => (L[s.kind].radius ?? 0.07) * 5, center: (s) => [s.x, s.z], RINGS: 2, SEG: 12 });
+    const blobs = new Mesh(g, shade);
+    blobs.name = 'outside-lamp-shade';
+    blobs.frustumCulled = false;
+    blobs.renderOrder = -2; // 길 띠 위에(방 창 유리보다는 먼저)
+    group.add(blobs);
+  }
   // 길바닥에 번진 빛: 땅에 붙인 둥근 그물을 더하기 섞기로 그려요.
   if (glow && read) {
     const pools = new Mesh(poolGeometry(spots, read, L, lift + 0.02), glow);
     pools.name = 'outside-lamp-pools';
     pools.frustumCulled = false;
-    pools.renderOrder = 2; // 길 띠 위에 얹어요
+    pools.renderOrder = -1; // 길 띠와 밑동 그늘 위에 얹어요(방 창 유리보다는 먼저)
     group.add(pools);
   }
   const solids = spots.map((s) => ({ x: s.x, z: s.z, radius: (L[s.kind].radius ?? 0.07) + 0.02 }));

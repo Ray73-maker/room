@@ -37,7 +37,7 @@ export function createWake({ material, waterAt, waterline }) {
   const mesh = new Mesh(geometry, material);
   mesh.name = 'outside-ferry-wake';
   mesh.frustumCulled = false;
-  mesh.renderOrder = 2;
+  mesh.renderOrder = -1; // 방 창 유리(0)보다 먼저 그려요
   mesh.raycast = () => {};
   mesh.userData.skipGI = true;
   mesh.userData.noAO = true;

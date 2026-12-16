@@ -202,9 +202,9 @@ export function create(ctx) {
       const LL = O.lanes.lamps;
       const spots = lampSpots(lanes.lines, read, LL, { blocked, onLane: lanes.index.edge });
       shading.pool.uniforms.uPoolColor.value.setRGB(LL.light[0] * LL.strength, LL.light[1] * LL.strength, LL.light[2] * LL.strength);
-      lamps = createLamps(ctx, { spots, L: LL, material: shading.facade, glow: shading.pool, read, lift: O.lanes.lift });
+      lamps = createLamps(ctx, { spots, L: LL, material: shading.facade, glow: shading.pool, shade: shading.shade, read, lift: O.lanes.lift });
       // 시험과 진단에서 길과 등의 자리를 볼 수 있게 내놓아요.
-      ctx.lanes = { lines: lanes.lines, lamps: lamps?.spots ?? [], edge: lanes.index.edge };
+      ctx.lanes = { lines: lanes.lines, lamps: lamps?.spots ?? [], edge: lanes.index.edge, read }; // read: 화면에 그려진 땅 높이(확인·시험용)
       if (lamps) {
         group.add(lamps.object3d);
         // 걸어 다닐 수 있는 곳의 기둥에는 부딪혀요.

@@ -90,10 +90,20 @@ export function laneIndex(lines, cell = 24) {
  * 길 하나의 띠 모양. read(x, z) → { y, depth }는 화면에 그려진 땅의 높이와 물낯에서 잰 높이예요.
  * 길을 따라 step마다, 가로로 lateral개 점을 땅에 붙이고, 땅이 평평한 구간은 점을 솎아 내요(tol m 안에서 곧으면).
  */
-export function laneGeometry(line, read, { step = 0.5, lateral = 5, lift = 0.03, tol = 0.012, margin = 0.7, fadeLen = 4 } = {}) {
+export function laneGeometry(line, read, { step = 0.5, lateral = 5, spacing = 0, lift = 0.03, tol = 0.012, margin = 0.7, fadeLen = 4 } = {}) {
   const half = line.width / 2;
+  // 집 앞처럼 땅 그물눈이 촘촘한 곳은 가로 점도 촘촘해야 둑 어깨에서 띠가 땅 밑으로 묻히지 않아요(spacing m 간격).
+  if (spacing > 0) lateral = Math.max(lateral, 2 * Math.ceil((half + margin) / spacing) + 1);
   const path = smoothLine(line.pts, step);
   const total = path.length ? path[path.length - 1].s : 0;
+  const [fadeIn, fadeOut] = line.fade ?? [false, false];
+  // 길 끝에서 흐려지는 정도(0~1)
+  const fadeAt = (s) => {
+    let f = 1;
+    if (fadeIn) f = Math.min(f, s / fadeLen);
+    if (fadeOut) f = Math.min(f, (total - s) / fadeLen);
+    return Math.max(0, Math.min(1, f));
+  };
   const rows = [];
   for (const p of path) {
     const row = { s: p.s, pts: [] };
@@ -112,8 +122,11 @@ export function laneGeometry(line, read, { step = 0.5, lateral = 5, lift = 0.03,
   let a = 0;
   const straight = (i0, i1) => {
     const A = rows[i0], B = rows[i1], span = B.s - A.s || 1;
+    const fa = fadeAt(A.s), fb = fadeAt(B.s);
     for (let k = i0 + 1; k < i1; k++) {
       const t = (rows[k].s - A.s) / span;
+      // 끝이 흐려지는 구간(fadeLen)은 줄을 남겨야 흐려짐이 길게 늘어지지 않아요.
+      if (Math.abs(fadeAt(rows[k].s) - (fa + (fb - fa) * t)) > 0.03) return false;
       for (let j = 0; j < lateral; j++) {
         const p = rows[k].pts[j], pa = A.pts[j], pb = B.pts[j];
         if (Math.abs(p.y - (pa.y + (pb.y - pa.y) * t)) > tol) return false;
@@ -133,13 +146,9 @@ export function laneGeometry(line, read, { step = 0.5, lateral = 5, lift = 0.03,
 
   const n = keep.length;
   const pos = new Float32Array(n * lateral * 3), lane = new Float32Array(n * lateral * 4);
-  const [fadeIn, fadeOut] = line.fade ?? [false, false];
   keep.forEach((ri, i) => {
     const row = rows[ri];
-    let f = 1;
-    if (fadeIn) f = Math.min(f, row.s / fadeLen);
-    if (fadeOut) f = Math.min(f, (total - row.s) / fadeLen);
-    f = Math.max(0, Math.min(1, f));
+    const f = fadeAt(row.s);
     row.pts.forEach((p, j) => {
       const o = (i * lateral + j) * 3, q = (i * lateral + j) * 4;
       pos[o] = p.x; pos[o + 1] = p.y; pos[o + 2] = p.z;
@@ -198,7 +207,7 @@ export function createLanes(ctx, { O, read, material }) {
   let rows = 0;
   for (const line of cfg.lines) {
     const near = line.pts.every(([x, z]) => Math.hypot(x, z) < 400);
-    const made = laneGeometry(line, read, { step: near ? 0.5 : 2, lift: cfg.lift ?? 0.03 });
+    const made = laneGeometry(line, read, { step: near ? 0.5 : 2, spacing: near ? 0.34 : 0, lift: cfg.lift ?? 0.03 });
     if (!made) continue;
     parts.push(made.geometry);
     rows += made.rows;
@@ -208,7 +217,8 @@ export function createLanes(ctx, { O, read, material }) {
   const mesh = new Mesh(mergeLanes(parts), material);
   mesh.name = 'outside-lanes';
   mesh.frustumCulled = false;
-  mesh.renderOrder = 1; // 땅을 다 그린 뒤에 얹어요
+  // 반투명한 것끼리는 renderOrder 순서로 그려요. 방 창 유리·방충망(0)보다 먼저 그려야 창 너머로 볼 때 길이 유리 위에 덧칠되지 않아요.
+  mesh.renderOrder = -3;
   mesh.userData.static = true;
   return { object3d: mesh, lines, index: laneIndex(lines), info: { rows, lines: lines.length } };
 }

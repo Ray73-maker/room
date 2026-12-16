@@ -6,6 +6,10 @@
 // 문짝처럼 움직이는 것은 문 쪽에서 setDynamic(id, shape)으로 알려 줘요.
 // 가구는 윗면 높이(top, layout의 h)를 가져요. 발이 그 높이 언저리까지 올라가 있으면 막지 않고,
 // groundAt으로 그 위에 설 수 있어요(뛰어서 침대 위에 올라가기, 2026-12-14). 벽처럼 높이가 없는 것은 늘 막아요.
+//
+// 같은 자리에 층이 겹쳐요(3층 방, 그 아래 2층·1층 빈 집, 계단실). 그래서 장애물은 「막는 높이 띠」를 가질 수 있어요:
+// above보다 발이 높을 때만, below 이하일 때만 막아요. 방(3층)의 벽과 가구는 3층 높이에서만 막고,
+// 아래층 벽은 src/outside/units.js가 층마다 띠를 달아 알려 줘요(2026-12-16).
 
 /** 이보다 얕게 겹친 것은 밀어내지 않아요(계산 오차 때문에 끝없이 밀지 않게). */
 const PUSH_TOL = 1e-9;
@@ -105,7 +109,9 @@ const allFinite = (...values) => values.every((v) => Number.isFinite(v));
 function toDynamic(id, s) {
   const shape = toDynamicShape(id, s);
   // above: 발이 이 높이보다 위에 있을 때만 막아요(계단실 맨 위 계단참 난간처럼, 그 층에만 있는 것).
+  // below: 발이 이 높이 이하일 때만 막아요. 둘을 함께 주면 한 층에서만 막는 벽이 돼요.
   if (Number.isFinite(s.above)) shape.above = s.above;
+  if (Number.isFinite(s.below)) shape.below = s.below;
   return shape;
 }
 
@@ -210,6 +216,9 @@ function footprints(layout) {
  */
 export function createCollision(layout, options = {}) {
   const fixed = staticShapes(layout, { guardLocked: options.guardLocked !== false });
+  // 방(3층)의 벽과 가구는 3층 높이에서만 막아요: 3층 바닥(0)과 2층 바닥의 한가운데보다 발이 높을 때예요.
+  const second = layout.BUILDING?.second;
+  if (Number.isFinite(second) && second < 0) for (const s of fixed) s.above = second / 2;
   const rooms = footprints(layout);
   const inside = (x, z) => rooms.some((r) => x >= r.x0 && x <= r.x1 && z >= r.z0 && z <= r.z1);
   // 방 밖에서 디딜 곳: 땅(terrain)과, 층이 겹칠 수 있는 디딤면들(계단실의 계단참·계단).
@@ -240,9 +249,12 @@ export function createCollision(layout, options = {}) {
   function findDeepest(x, z, radius) {
     hit.shape = null;
     hit.depth = 0;
+    // 높이를 주지 않고 물으면(앉아서 의자째 움직일 때 등) 방 바닥 높이로 봐요.
+    const level = passBelow === -Infinity ? 0 : passBelow;
     for (let i = 0; i < shapes.length; i++) {
       if (shapes[i].top !== undefined && shapes[i].top <= passBelow) continue;
-      if (shapes[i].above !== undefined && passBelow <= shapes[i].above) continue;
+      if (shapes[i].above !== undefined && level <= shapes[i].above) continue;
+      if (shapes[i].below !== undefined && level > shapes[i].below) continue;
       const depth = radius - shapes[i].dist(shapes[i], x, z, n);
       if (depth > hit.depth) {
         hit.shape = shapes[i];
@@ -309,27 +321,28 @@ export function createCollision(layout, options = {}) {
     return findDeepest(x, z, radius) <= FREE_EPS;
   }
 
-  /** 발밑 높이: (x, z)가 윗면 안에 들고 윗면이 below 이하인 가구 가운데 가장 높은 윗면, 없으면 바닥 0 */
   /**
-   * 발밑 높이. 방 안이면 바닥 0과 가구 윗면, 방 밖이면 디딤면(below 이하 가운데 가장 높은 것)과 땅이에요.
-   * 디딜 곳이 하나도 없으면 -Infinity예요(그 자리로는 걸어 들어가지 못해요).
+   * 발밑 높이. below 이하인 디딜 곳 가운데 가장 높은 것이에요: 방 바닥(0)과 가구 윗면, 층이 겹치는 디딤면
+   * (계단실의 계단참·계단, 아래층 빈 집 바닥), 건물 밖의 땅. 디딜 곳이 하나도 없으면 -Infinity예요
+   * (그 자리로는 걸어 들어가지 못해요).
    */
   function groundAt(x, z, below = 0) {
     let g = -Infinity;
-    if (inside(x, z)) g = 0;
-    else {
-      for (const s of outside.surfaces) {
-        if (!inRect(s, x, z)) continue;
-        const h = typeof s.h === 'function' ? s.h(x, z) : s.y;
-        if (h <= below + 1e-6 && h > g) g = h;
-      }
-      // 땅은 늘 밟아요(땅 밑으로 들어갈 수는 없어요). 건물이 선 자리(solids)와 물에는 땅이 없어요.
-      if (outside.terrain && !outside.solids.some((r) => inRect(r, x, z)) && (!outside.dry || outside.dry(x, z))) {
-        g = Math.max(g, outside.terrain(x, z));
-      }
+    const inRoom = inside(x, z);
+    // 방 바닥은 발이 그 높이에 있을 때만 디뎌요(같은 자리 아래층에 서 있으면 아래층 바닥을 디뎌요).
+    if (inRoom && below >= -1e-6) g = 0;
+    for (const s of outside.surfaces) {
+      if (!inRect(s, x, z)) continue;
+      const h = typeof s.h === 'function' ? s.h(x, z) : s.y;
+      if (h <= below + 1e-6 && h > g) g = h;
+    }
+    // 건물 밖에서는 땅을 늘 밟아요(땅 밑으로 들어갈 수는 없어요). 건물이 선 자리(방 자리와 solids)와 물에는 땅이 없어요.
+    if (!inRoom && outside.terrain && !outside.solids.some((r) => inRect(r, x, z)) && (!outside.dry || outside.dry(x, z))) {
+      g = Math.max(g, outside.terrain(x, z));
     }
     for (const s of shapes) {
       if (s.top === undefined || s.top > below || s.top <= g) continue;
+      if (s.above !== undefined && below <= s.above) continue;
       if (s.dist(s, x, z, n) < 0) g = s.top;
     }
     return g;

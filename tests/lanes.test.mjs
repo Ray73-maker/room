@@ -97,3 +97,21 @@ test('집 앞 길은 마른 땅 위에 있고 건물과 겹치지 않는다', ()
   assert.ok(idx.edge(O.ferry.x, O.ferry.root) > -0.25, `잔교 뿌리가 길 안쪽 ${idx.edge(O.ferry.x, O.ferry.root).toFixed(2)}`);
   assert.ok(model.sample(O.ferry.x, O.ferry.root).water < 0.5, '잔교 뿌리는 뭍');
 });
+
+test('둑 어깨처럼 꺾인 땅에서도 길 띠가 땅 밑으로 묻히지 않고, 끝 흐려짐은 정한 길이(4 m)에서 끝나요', () => {
+  // 길 가운데에서 1.9 m 벗어난 곳부터 가파르게 꺼지는 땅(가로 점 사이에 꺾임이 있어요)
+  const ground = (x, z) => ({ y: z > 1.9 ? -0.6 * (z - 1.9) : 0, depth: 3 });
+  const line = { id: 't', width: 4, fade: [true, true], pts: [[0, 0], [40, 0], [100, 0]] };
+  const made = laneGeometry(line, ground, { step: 0.5, spacing: 0.34, lift: 0.03 });
+  const P = made.geometry.getAttribute('position'), A = made.geometry.getAttribute('aLane'), I = made.geometry.index.array;
+  let worst = 0, fadeAt4 = null;
+  for (let t = 0; t < I.length; t += 3) {
+    const v = [I[t], I[t + 1], I[t + 2]].map((i) => ({ x: P.getX(i), y: P.getY(i), z: P.getZ(i), f: A.getW(i) }));
+    const c = { x: (v[0].x + v[1].x + v[2].x) / 3, y: (v[0].y + v[1].y + v[2].y) / 3, z: (v[0].z + v[1].z + v[2].z) / 3, f: (v[0].f + v[1].f + v[2].f) / 3 };
+    if (Math.abs(c.z) < 2) worst = Math.min(worst, c.y - ground(c.x, c.z).y);
+  }
+  assert.ok(worst > -0.03, `길 폭 안에서 띠가 땅 밑 ${(-worst * 100).toFixed(1)} cm까지 묻혀요`);
+  // 솎아 낸 뒤에도 끝에서 4 m 들어온 곳에 줄이 남아 있고, 거기서 흐려짐이 끝나 있어야 해요.
+  for (let i = 0; i < P.count; i++) if (Math.abs(P.getX(i) - 4) < 0.3) fadeAt4 = Math.max(fadeAt4 ?? 0, A.getW(i));
+  assert.ok(fadeAt4 !== null && fadeAt4 > 0.95, `끝에서 4 m 들어온 곳의 흐려짐이 ${fadeAt4}예요(1에 가까워야 해요)`);
+});

@@ -670,6 +670,15 @@ void main() {
   dirt *= 1.0 + (vnoise(p * 7.0) - 0.5) * 0.16 * rNear; // 가까이서 보이는 잔 흙 알갱이
   float rut = (1.0 - smoothstep(0.12, 0.32, abs(rd - 0.75))) * rNear * wide;
   dirt *= 1.0 - 0.22 * rut;
+  // 발밑 가까이에서는 흙에 박힌 잔돌이 보여요(칸마다 하나씩, 다섯 칸에 한 칸꼴).
+  float rClose = 1.0 - smoothstep(3.0, 12.0, d);
+  if (rClose > 0.0) {
+    vec2 g = p * 24.0, ci = floor(g), cf = fract(g);
+    vec2 o = vec2(hash12(ci + 1.3), hash12(ci + 7.9)) * 0.5 + 0.25;
+    float pr = 0.1 + 0.22 * hash12(ci + 4.1);
+    float peb = (1.0 - smoothstep(pr * 0.5, pr, length(cf - o))) * step(0.86, hash12(ci)) * rClose;
+    dirt *= 1.0 + peb * (hash12(ci + 3.7) - 0.5) * 0.5; // 밝은 돌과 어두운 돌이 섞여요
+  }
   float rMid = (1.0 - smoothstep(0.16, 0.4, rd)) * rNear * wide;
   float rRim = smoothstep(edge - 0.6, edge - 0.1, rd) * smoothstep(0.35, 0.65, vnoise(p * 1.7));
   float a = roadK * (1.0 - max(rMid * 0.7, rRim * 0.6));
@@ -713,6 +722,15 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// 가로등 밑동의 그늘: 기둥이 땅에 닿은 자리를 조금 어둡게 해서 땅에 선 것처럼 보이게 해요(같은 둥근 그물을 써요).
+const SHADE_FRAG = /* glsl */ `
+varying vec3 vP;
+varying vec3 vWorld;
+void main() {
+  float f = max(1.0 - length(vP.xy), 0.0);
+  gl_FragColor = vec4(vec3(0.0), f * f * 0.5 * smoothstep(-0.05, 0.3, vP.z));
+}`;
+
 /** 창밖 재질 모음. update(ctx, dt)로 해와 하늘을 맞춰요. */
 export function createOutsideShading(hazeDist) {
   const u = {
@@ -753,11 +771,14 @@ export function createOutsideShading(hazeDist) {
   // 흙길 띠: 땅과 같은 흙빛(uRoadColor)을 써요. 땅과 거의 같은 높이라 깊이는 쓰지 않고, 땅보다 조금 앞에 그려요.
   const lane = make(LANE_VERT, LANE_FRAG, { uRoadColor: terrain.uniforms.uRoadColor }, {
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
-    side: DoubleSide,
+    side: DoubleSide, forceSinglePass: true, // 띠는 위만 보니까 두 번 나눠 그리지 않아요
   });
   // 가로등이 길바닥에 비춘 빛. 세기와 빛깔은 src/outside/index.js에서 OUTSIDE.lanes.lamps 값으로 정해요.
   const pool = make(POOL_VERT, POOL_FRAG, { uLampOn: facade.uniforms.uLampOn, uPoolColor: { value: new Color(0.3, 0.21, 0.12) } }, {
     transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+  });
+  const shade = make(POOL_VERT, SHADE_FRAG, {}, {
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
   });
   const foam = make(FOAM_VERT, FOAM_FRAG, {}, {
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
@@ -837,5 +858,5 @@ export function createOutsideShading(hazeDist) {
       wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
     }
   }
-  return { terrain, bark, card, sky, facade, foam, lane, pool, uniforms: u, update };
+  return { terrain, bark, card, sky, facade, foam, lane, pool, shade, uniforms: u, update };
 }
