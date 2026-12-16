@@ -52,7 +52,10 @@ export function createPlayer(ctx) {
   const pose = { x: start.x, z: start.z, yaw: (start.yawDeg * Math.PI) / 180, pitch: (start.pitchDeg * Math.PI) / 180 };
   // 다시 열면 이 기기에서 마지막으로 서 있던 자리에서 시작해요(사용자가 고름, 2026-12-13). 주소에 cam이 있으면 그쪽이 먼저예요.
   const saved = ctx.params.cam || ctx.params.capture ? null : loadPose();
-  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius)) Object.assign(pose, saved);
+  // 저장된 자리가 지금은 설 수 없는 곳(물, 걸을 수 있는 범위 밖)이면 처음 자리에서 시작해요.
+  // 그 사이에 길·잔교·걸을 수 있는 범위가 바뀌면 옛 자리에 갇힐 수 있어요(2026-12-16, 사용자가 숲에 갇힘).
+  const standable = (x, z) => !ctx.collision?.canStand || ctx.collision.canStand(x, z);
+  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius) && standable(saved.x, saved.z)) Object.assign(pose, saved);
   let saveTimer = 0;
   let savedText = '';
   const vel = { x: 0, z: 0 };
@@ -422,7 +425,13 @@ export function createPlayer(ctx) {
       const nz = pose.z + (vel.z * dt) / steps;
       const below = walking ? feet + STEP_UP : feet + CLIMB;
       // 디딜 곳이 없거나(물, 너무 먼 곳) 낭떠러지(MAX_DROP보다 깊음)면 그쪽으로 가지 않아요. 한 축으로라도 갈 수 있으면 미끄러져요.
-      const fine = (p) => ctx.collision.groundAt(p.x, p.z, below) >= ground - MAX_DROP;
+      // 발밑에 디딜 곳이 없는 자리에 놓였으면(갇힘) 디딜 곳이 있는 쪽이나 집에 가까워지는 쪽으로는 걸어 나가게 해요.
+      const stranded = !Number.isFinite(ctx.collision.groundAt(pose.x, pose.z, Infinity));
+      const fine = (p) => {
+        const g = ctx.collision.groundAt(p.x, p.z, below);
+        if (g >= ground - MAX_DROP) return true;
+        return stranded && (Number.isFinite(g) || Math.hypot(p.x, p.z) < Math.hypot(pose.x, pose.z));
+      };
       let fixed = ctx.collision.resolve(nx, nz, P.radius, below);
       if (!fine(fixed)) {
         const a = ctx.collision.resolve(nx, pose.z, P.radius, below);
@@ -457,6 +466,8 @@ export function createPlayer(ctx) {
     saveTimer -= dt;
     if (saveTimer <= 0 && !ctx.params.capture) {
       saveTimer = 2;
+      // 배 위처럼 설 수 없는 자리는 적어 두지 않아요(다시 열면 그 자리 물 위에 서서 갇혀요).
+      if (!standable(pose.x, pose.z)) return;
       const text = JSON.stringify({ x: +pose.x.toFixed(3), z: +pose.z.toFixed(3), yaw: +pose.yaw.toFixed(3), pitch: +pose.pitch.toFixed(3) });
       if (text !== savedText) {
         savedText = text;
