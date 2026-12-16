@@ -9,6 +9,7 @@ import * as lighting from './lighting/basic.js';
 import { createPost } from './render/post.js';
 import { applyShaderFixes } from './render/shaderFixes.js';
 import { decorate } from './materials/textures.js';
+import { applyPending } from './ui/backup.js';
 
 const errors = (window.__errors = []);
 window.addEventListener('error', (e) => errors.push(String(e.message || e.error)));
@@ -17,6 +18,8 @@ window.addEventListener('unhandledrejection', (e) => errors.push(String(e.reason
 const boot = document.getElementById('boot');
 
 function start() {
+  // 「설정」에서 가져온 저장 파일이 있으면, 방이 저장값을 읽기 전에 풀어요(src/ui/backup.js).
+  try { applyPending(localStorage); } catch { /* 저장소를 쓸 수 없는 브라우저 */ }
   const params = parseParams(mergeSearch(location.search, location.hash));
   const canvas = document.getElementById('view');
   applyShaderFixes(); // 재질이 만들어지기 전에
@@ -150,7 +153,7 @@ function makeDebug(ctx) {
     const pose = ctx.player.getPose();
     el.textContent = [
       `그리는 장치: ${gpu}`,
-      `한 장 ${ms.toFixed(1)} ms (초당 ${(1000 / ms).toFixed(0)}장) · 화소 배율 ${ctx.view.pixelRatio.toFixed(2)} · 품질 ${ctx.quality.tier}`,
+      `한 장 ${ms.toFixed(1)} ms (초당 ${(1000 / ms).toFixed(0)}장) · 화소 배율 ${ctx.view.pixelRatio.toFixed(2)} · 품질 ${ctx.quality.tier}${ctx.view.lite ? ' · 느려서 덜어 냄 ' + ctx.view.lite + '단계' : ''}`,
       `그리기 ${s.calls}번 · 삼각형 ${s.triangles} · 질감 ${s.textures} · 셰이더 ${s.programs}`,
       `시각 ${formatClock(ctx.time.now(), true)} · 해 방위각 ${ctx.sun.azimuth.toFixed(1)}° 고도 ${ctx.sun.elevation.toFixed(1)}°`,
       `구름 ${Math.round(ctx.weather.cover * 100)}% (낮은 ${Math.round(ctx.weather.low * 100)} · 중간 ${Math.round(ctx.weather.mid * 100)} · 높은 ${Math.round(ctx.weather.high * 100)}) · 바람 ${ctx.weather.windSpeed.toFixed(1)} m/s ${Math.round(ctx.weather.windDir)}° · ${{ live: '실제 날씨', param: '주소 값', default: '받아 오지 못함(기본값)' }[ctx.weather.source]}`,

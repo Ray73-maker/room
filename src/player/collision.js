@@ -428,6 +428,8 @@ export function createCollision(layout, options = {}) {
     setOutside({ terrain = null, dry = null, surfaces = [], solids = [] } = {}) {
       outside = { terrain, dry, surfaces, solids };
     },
+    /** 바깥(땅·빈 집·계단실)의 디딤면이 준비됐는지 */
+    get outsideReady() { return !!outside.terrain || outside.surfaces.length > 0; },
     /** (x, z)가 건물 안(방이나 벽 자리)인지. 천장은 건물 안에만 있어요. */
     inside,
     /** (x, z)에 디딜 곳이 있는지(높이는 따지지 않아요). */

@@ -76,6 +76,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
   if (!F) return null;
   const W = F.width, x0 = F.x - W / 2, x1 = F.x + W / 2;
   const zRoot = F.root, zEnd = F.root + F.length;
+  const B0 = F.boat;
 
   // ── 잔교: 뿌리의 땅보다 조금 높게, 끝까지 같은 높이로 깔아요(뿌리에서 걸어 올라설 수 있게 턱이 낮아요).
   let deckTop = -Infinity;
@@ -104,6 +105,12 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
     c.color.multiplyScalar(fade);
     k.box(x0 - 0.02, x1 + 0.02, deckTop - 0.04, deckTop, z, z + 0.2, c);
   }
+  // 잔교 끝 등불: 배를 대는 쪽 맞은편 끝 기둥 위에 작은 등을 달아요(밤에 잔교와 배가 검게만 보여서 2026-12-16에 넣음).
+  // 해가 지면 건물 처마 등과 함께 켜져요. 빛은 건물 겉과 같은 방식으로 잔교 널과 배를 비춰요.
+  const lampX = B0.side >= 0 ? x0 + 0.08 : x1 - 0.08, lampZ = zEnd - 0.12, lampY = deckTop + 0.5;
+  k.box(lampX - 0.05, lampX + 0.05, lampY, lampY + 0.11, lampZ - 0.05, lampZ + 0.05, look(MAT.lamp, 0xffe2b0));
+  k.box(lampX - 0.08, lampX + 0.08, lampY + 0.11, lampY + 0.135, lampZ - 0.08, lampZ + 0.08, plain(0x2b2a28));
+  const pierLamp = { x: lampX, y: lampY + 0.06, z: lampZ, radius: 6.5, color: [1.25, 0.9, 0.52], inside: false };
   const pier = new Mesh(k.build(), material);
   pier.name = 'outside-ferry-pier';
   pier.userData.static = true;
@@ -170,6 +177,12 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
   // 노걸이(놋좆): 양쪽 뱃전
   const lockT = F.seat.t + 0.12, lockX = (lockT * B.length) / 2, lockY = B.depth + lift + 0.05;
   for (const s of [-1, 1]) bk.box(lockX - 0.04, lockX + 0.04, lockY - 0.05, lockY + 0.13, s * halfW(lockT) - 0.04, s * halfW(lockT) + 0.04, plain(POST));
+  // 뱃머리 등불: 이물 끝 바로 뒤에 짧은 대를 세우고 갓을 씌운 작은 등을 달아요. 눈높이보다 낮아서 앞을 가리지 않아요.
+  const bowLamp = new Vector3(B.length / 2 - 0.17, B.depth + lift + 0.47, 0);
+  bk.box(bowLamp.x - 0.02, bowLamp.x + 0.02, B.depth + lift - 0.1, bowLamp.y - 0.045, -0.02, 0.02, plain(0x2b2a28));
+  bk.box(bowLamp.x - 0.04, bowLamp.x + 0.04, bowLamp.y - 0.045, bowLamp.y + 0.045, -0.04, 0.04, look(MAT.lamp, 0xffe2b0));
+  bk.box(bowLamp.x - 0.065, bowLamp.x + 0.065, bowLamp.y + 0.045, bowLamp.y + 0.065, -0.065, 0.065, plain(0x2b2a28));
+  const boatLamp = { x: 0, y: 0, z: 0, radius: 4.5, color: [1.15, 0.82, 0.48], inside: false };
   const hullMesh = new Mesh(bk.build(), material);
 
   // 노: 노걸이를 축으로 휘저어요. 곧은 막대 하나가 축을 지나 바깥(s 쪽)으로 뻗고, 끝의 날이 물에 닿게
@@ -381,8 +394,11 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
   });
 
   // ── 매 장면: 물결에 흔들리고, 노를 저으면 노가 움직여요.
+  const lampAt = new Vector3();
   function place() {
     boat.position.set(state.x, waterAt(state.x, state.z) + state.bob, state.z);
+    lampAt.copy(bowLamp).applyEuler(boat.rotation).add(boat.position); // 등불 빛의 자리(지난 장면의 기울기를 써도 티가 안 나요)
+    boatLamp.x = lampAt.x; boatLamp.y = lampAt.y; boatLamp.z = lampAt.z;
     boat.rotation.set(state.roll, state.heading + Math.PI / 2, state.pitch, 'YXZ'); // 몸통의 X가 이물 쪽이라 X축으로 좌우로, Z축으로 앞뒤로 기울어요
   }
   function update(dt) {
@@ -459,6 +475,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
     pier,
     boat,
     wake: wake?.mesh ?? null,
+    lamps: [pierLamp, boatLamp], // 둘째(뱃머리 등)는 배를 따라 움직여요
     update,
     // 뿌리 1 m는 땅에서 깔판 높이까지 완만한 비탈로 디뎌요(턱이 몇 cm라도 걸어서는 못 올라서서요).
     surfaces: [

@@ -10,10 +10,10 @@ import { ACESFilmicToneMapping, PCFShadowMap, SRGBColorSpace, Vector2, WebGLRend
  * minPixelRatio: 느릴 때 자동으로 낮추는 하한, sunShadowSize·lampShadowSize: 그림자 지도 한 변.
  */
 export const QUALITY = {
-  low: { pixelRatio: 1, maxPixels: 1.4e6, minPixelRatio: 0.75, antialias: false, sunShadowSize: 2048, lampShadowSize: 512 },
+  low: { pixelRatio: 1, maxPixels: 1.4e6, minPixelRatio: 0.75, antialias: false, sunShadowSize: 2048, lampShadowSize: 1024 },
   // 아이패드 기준: 1366×1024에서 배율 1.5(약 315만 화소)
-  mid: { pixelRatio: 1.5, maxPixels: 3.2e6, minPixelRatio: 1, antialias: true, sunShadowSize: 4096, lampShadowSize: 1024 },
-  high: { pixelRatio: 2, maxPixels: 6.0e6, minPixelRatio: 1, antialias: true, sunShadowSize: 4096, lampShadowSize: 1024 },
+  mid: { pixelRatio: 1.5, maxPixels: 3.2e6, minPixelRatio: 1, antialias: true, sunShadowSize: 4096, lampShadowSize: 2048 },
+  high: { pixelRatio: 2, maxPixels: 6.0e6, minPixelRatio: 1, antialias: true, sunShadowSize: 4096, lampShadowSize: 2048 },
 };
 
 /** 주소에 q 값이 없을 때 고르는 단계: 터치 기기(아이패드)는 mid, 그 밖에는 high */
@@ -64,6 +64,10 @@ export function createRenderer(canvas, params) {
   const size = new Vector2();
   let pixelRatio = 1;
   let adaptScale = 1; // 느릴 때 자동으로 낮추는 배율(1 이하)
+  // 화소 배율을 바닥까지 낮추고도 계속 느릴 때 한 단계씩 더 덜어 내요(2026-12-16, 아이패드에서 느릴 때를 위해).
+  // 1: 빛 번짐을 꺼요. 2: 후처리를 모두 건너뛰고 바로 그려요. 3: 화소 배율의 바닥을 4분의 3으로 더 낮춰요.
+  let lite = 0;
+  let atFloor = false;
   let cssW = 0;
   let cssH = 0;
   let dirty = true;
@@ -76,7 +80,9 @@ export function createRenderer(canvas, params) {
     const device = globalThis.devicePixelRatio || 1;
     const byPixels = Math.sqrt(quality.maxPixels / Math.max(1, w * h));
     const wanted = Math.min(device, quality.pixelRatio, 2, byPixels) * adaptScale;
-    return Math.max(Math.min(quality.minPixelRatio, device), wanted);
+    const floor = Math.min(quality.minPixelRatio, device) * (lite >= 3 ? 0.75 : 1);
+    atFloor = wanted <= floor + 1e-3;
+    return Math.max(floor, wanted);
   }
 
   /** 캔버스의 화면 크기가 바뀌었으면 그리는 크기를 맞춰요. */
@@ -122,6 +128,11 @@ export function createRenderer(canvas, params) {
     renderer,
     quality,
     gl,
+
+    /** 느려서 덜어 낸 단계(0~3). post.js가 이 값을 보고 빛 번짐과 후처리를 꺼요. */
+    get lite() {
+      return lite;
+    },
 
     get pixelRatio() {
       return pixelRatio;
@@ -182,9 +193,11 @@ export function createRenderer(canvas, params) {
       // 평균 36 ms(초당 28장 아래)가 3초 이어지면 15% 낮춰요. 아이패드 저전력 모드는 초당 30장(33 ms)으로
       // 묶이는데, 이것을 느린 기기로 알고 화질을 낮추지 않게 30 ms보다 조금 넉넉히 잡아요.
       slowMs = avg > 36 ? slowMs + 1000 : 0;
-      if (slowMs >= 3000 && adaptScale > 0.5) {
+      if (slowMs >= 3000) {
         slowMs = 0;
-        adaptScale = Math.max(0.5, adaptScale * 0.85);
+        if (!atFloor && adaptScale > 0.5) adaptScale = Math.max(0.5, adaptScale * 0.85);
+        else if (lite < 3) lite++;
+        else return;
         dirty = true;
       }
     },

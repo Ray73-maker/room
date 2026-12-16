@@ -75,6 +75,13 @@ export function createPost(ctx) {
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     }
+    // 화소 배율을 바닥까지 낮추고도 느린 기기에서는 후처리를 덜어 내요(renderer.js의 lite 단계).
+    if (view.lite >= 2) {
+      renderer.setRenderTarget(null);
+      renderer.render(scene, camera);
+      return;
+    }
+    bloom.enabled = view.lite < 1;
     bloom.threshold = 1 / Math.max(0.02, renderer.toneMappingExposure);
     composer.render();
   };

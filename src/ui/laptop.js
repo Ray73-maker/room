@@ -11,6 +11,7 @@ import { SERIES, bookTitle, drawPageBase, drawStroke } from '../furniture/bookAr
 import { FIXED_FILE, notesToPages } from './laptopStore.js';
 import { formatClock, formatDate } from '../app/time.js';
 import { kstParts } from '../sun.js';
+import { LAST_KEY, backupFileName, collect, parseBackup, stagePending } from './backup.js';
 
 export const APPS = [
   { id: 'google', name: '구글', url: 'https://www.google.com/', icon: 'search', tile: '#f4f6fa', ink: '#3b6fd8' },
@@ -360,15 +361,51 @@ export function createLaptopUI(ctx, { store, onChange = () => {}, onPowerOff = (
     return r;
   };
   /** 두 번 눌러야 하는 버튼(지우기처럼 되돌릴 수 없는 일) */
-  const confirmButton = (label, fn, act) => {
+  const confirmButton = (label, fn, act, again = '한 번 더 누르면 지워요') => {
     let armed = 0;
     const b = button(label, () => {
       if (Date.now() - armed < 4000) return fn();
       armed = Date.now();
-      b.textContent = '한 번 더 누르면 지워요';
+      b.textContent = again;
     }, 'is-warn', act);
     return b;
   };
+
+  // ── 저장한 것 지키기(점검 문제 4): 이 기기에 저장한 필기·문서·책 자리·생활 수치를 파일 하나로 내보내고 가져와요.
+  // 파일은 사용자의 기기에만 생기고 어디로도 보내지 않아요.
+  const deviceGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+  function exportAll() {
+    let data;
+    try { data = collect(localStorage); } catch { return false; }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    const a = doc.createElement('a');
+    a.href = url;
+    a.download = backupFileName();
+    doc.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    try { localStorage.setItem(LAST_KEY, formatDate(new Date())); } catch { /* 적지 못해도 내보내기는 됐어요 */ }
+    // 브라우저에 오래 보관해 달라고 부탁해요(들어줄지는 브라우저가 정해요).
+    try { navigator.storage?.persist?.()?.catch?.(() => {}); } catch { /* 없는 브라우저 */ }
+    return true;
+  }
+  function importAll(say) {
+    const input = doc.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.addEventListener('change', async () => {
+      const f = input.files?.[0];
+      if (!f) return;
+      let data = null;
+      try { data = parseBackup(await f.text()); } catch { data = null; }
+      if (!data || !Object.keys(data.items).length) { say('방에서 내보낸 파일이 아니에요. 바뀐 것은 없어요.'); return; }
+      try { stagePending(localStorage, data); } catch { say('저장할 공간이 모자라 가져오지 못했어요.'); return; }
+      say('가져왔어요. 화면을 다시 열어요…');
+      setTimeout(() => location.reload(), 600);
+    });
+    input.click();
+  }
 
   function openApp(id) {
     const a = APPS.find((x) => x.id === id);
@@ -567,6 +604,14 @@ export function createLaptopUI(ctx, { store, onChange = () => {}, onPowerOff = (
         const kb = Math.max(1, Math.round(store.size() / 1024));
         b.append(row(el('b', '', '저장 공간'), el('span', '', `문서 ${store.allDocs().length}개 · 파일 ${store.files().length}개 · 약 ${kb} KB (이 기기 안에만 저장해요)`)));
         b.append(row(confirmButton('문서와 파일 모두 지우기', () => { store.clear(); stack = []; show(null); }, 'clear')));
+        const last = deviceGet(LAST_KEY);
+        const told = el('span', 'lt-note', last ? `마지막으로 내보낸 날: ${last}` : '아직 내보낸 적이 없어요');
+        const say = (text) => { told.textContent = text; };
+        b.append(row(el('b', '', '저장한 것 지키기'),
+          button('파일로 내보내기', () => say(exportAll() ? '내보냈어요. 내려받은 파일을 잘 간직해 주세요.' : '내보내지 못했어요.'), '', 'export'),
+          confirmButton('파일에서 가져오기', () => importAll(say), 'import', '한 번 더 누르면 파일을 골라요')));
+        b.append(row(told));
+        b.append(row(el('span', 'lt-note', '필기, 문서, 책 자리, 생활 수치를 파일 하나로 내보내요. 브라우저는 오래 열지 않은 사이트의 저장을 지울 수 있어서, 가끔 내보내 두면 안전해요. 가져오면 지금 저장된 것은 파일의 것으로 바뀌어요.')));
       },
     };
   }

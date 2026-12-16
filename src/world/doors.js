@@ -11,6 +11,7 @@ export function create(ctx) {
   const group = new Group();
   group.name = '문';
   const updaters = [];
+  const FLOOR_BAND = (L.BUILDING?.second ?? -2.66) / 2; // 발이 이보다 높을 때(3층)만 문짝이 막아요
 
   for (const d of L.DOORS) {
     const wall = walls[d.wall];
@@ -29,7 +30,10 @@ export function create(ctx) {
       steelFrame.color.set(0x8f9295);
       steelFrame.roughness = 0.45;
     }
-    const f = (u0, u1, v0, v1, n0, n1, material, o) => box(group, ...m(u0, u1, v0, v1, n0, n1), material, { name: `${d.name} 틀`, ...o });
+    // 화장실 문틀은 그림자를 받지 않아요: 벽 두께만큼 들어간 좁은 면이라, 천장 등의 그림자 가장자리가 거칠게 얼룩졌어요
+    // (2026-12-16 사용자 사진 「여기 이상」). 등을 향한 면은 밝고 등진 면은 어둡게만 보여요.
+    const frameOpt = d.kind === 'bath' ? { recv: false } : {};
+    const f = (u0, u1, v0, v1, n0, n1, material, o) => box(group, ...m(u0, u1, v0, v1, n0, n1), material, { name: `${d.name} 틀`, ...frameOpt, ...o });
     f(d.a0, d.a0 + j, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
     f(d.a1 - j, d.a1, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
     f(d.a0, d.a1, d.head - j, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
@@ -132,6 +136,8 @@ export function create(ctx) {
         x0: pivot.position.x, z0: pivot.position.z,
         x1: pivot.position.x + cx * cos + cz * sin, z1: pivot.position.z - cx * sin + cz * cos,
         thickness: t,
+        // 방(3층)의 문이에요. 같은 자리의 아래층에서는 막지 않아요(벽·가구와 같은 기준, src/player/collision.js).
+        above: FLOOR_BAND,
       });
     };
     place();

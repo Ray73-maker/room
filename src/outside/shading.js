@@ -221,7 +221,7 @@ void main() {
 // 건물 겉과 계단실(2026-12-14): 노출 콘크리트, 나무 살·처마 밑면, 짙은 쇠, 유리, 등, 계단실 벽·바닥.
 // 방 안 반사광 격자는 방 밖에 닿지 않아서, 바깥 물체처럼 해와 하늘빛에 등빛을 더해 그려요.
 // aMat.x: 재질(0 콘크리트, 1 나무, 2 짙은 쇠, 3 유리, 4 등, 5 계단실 벽, 6 계단실 바닥), aMat.y: 1이면 계단실 안
-export const FACADE_LAMPS = 12;
+export const FACADE_LAMPS = 14; // 잔교 끝 등과 뱃머리 등 두 개, 나머지는 계단실과 처마 등
 export const FACADE_WINDOWS = 6; // 계단실 창(하늘빛이 드는 곳)
 const FACADE_VERT = /* glsl */ `
 #include <common>
@@ -1005,7 +1005,11 @@ export function createOutsideShading(hazeDist) {
     // 달 원반 밝기: 밤에는 희게 빛나고, 낮에는 파란 하늘에 희미하게 떠 있어요.
     const bgc = ctx.scene.background;
     const skyLum = bgc && bgc.isColor ? 0.2126 * bgc.r + 0.7152 * bgc.g + 0.0722 * bgc.b : 0.5;
-    const gain = moonUp * (night > 0 ? 1.1 * night + skyLum * 0.6 * (1 - night) : skyLum * 0.6);
+    // 밤에는 화면 밝기(노출)가 높아서, 그대로 두면 달 원반이 하얗게 날아가 번진 빛 덩어리로만 보여요(2026-12-16, 사용자가 망원경으로 봄).
+    // 달의 바다 무늬와 차고 이지러진 모양이 보이게, 화면에 나오는 밝기가 0.8쯤 되도록 노출에 맞춰요.
+    const expo = Math.max(0.05, ctx.renderer?.toneMappingExposure ?? 1);
+    const nightGain = Math.min(1.1, 0.8 / expo);
+    const gain = moonUp * (night > 0 ? nightGain * night + skyLum * 0.6 * (1 - night) : skyLum * 0.6);
     u.uMoonLight.value.setRGB(1, 0.97, 0.9).multiplyScalar(gain);
     u.uSunDir.value.copy(s.dir);
     if (u.uSunDir.value.y < 0.02) u.uSunDir.value.y = 0.02;

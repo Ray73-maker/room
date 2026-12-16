@@ -26,6 +26,7 @@ import { createCollision } from '../player/collision.js';
 import { createInteract } from '../interact/interact.js';
 import { createPlayer } from '../player/controls.js';
 import { createTelescope } from '../ui/telescope.js';
+import { createStatus } from '../ui/status.js';
 
 /** 걸어 다닐 때의 세로 시야각(도). 좁은 방이라 조금 넓게 잡아요. */
 export const DEFAULT_FOV = 68;
@@ -138,6 +139,7 @@ export function createContext({ canvas, params }) {
   ctx.interact = createInteract(ctx);
   ctx.player = createPlayer(ctx);
   ctx.telescope = createTelescope(ctx); // 오른쪽 위 「망원경」 칸. 화면 찍기에서는 null(배율 1)
+  ctx.life = createStatus(ctx); // 생활 수치(체력·졸림·배고픔)와 오른쪽 위 「상태」 칸
 
   return ctx;
 }

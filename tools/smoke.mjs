@@ -299,6 +299,17 @@ try {
       const lit = await until(page, (k) => window.__room.state.get(`bath.${k}.light`) === true, id, 5000);
       const level = await until(page, (k) => window.__room.bath.floors[k].lampLevel() > 0.99, id, 5000);
       check(`${name} 화장실 스위치로 불을 켬`, lit && level);
+      if (id === '3f') {
+        // 세면대 수도를 눌러 물을 틀어요(2026-12-16, 화장실 물건도 써져요).
+        let found = false;
+        for (const pitch of [-0.8, -0.7, -0.9, -0.6, -1.0]) {
+          await setPose(page, { x: -4.1, z: 4.4, yaw: Math.PI / 2, pitch, feet: y - 0.03 });
+          await frames(page, 3);
+          if ((await page.evaluate(() => window.__room.interact.hoverCenter())) === '물 틀기') { found = true; break; }
+        }
+        if (found) await page.keyboard.press('KeyE');
+        check('3층 화장실 세면대 물을 틂', found && (await until(page, () => window.__room.state.get('bath.3f.tap') === true, null, 5000)));
+      }
       // 문 밖 스위치(방·빈 집 쪽 벽)로 같은 불을 꺼요.
       await setPose(page, { x: (id === '1f' ? -2.56 : -2.94) + 0.4, z: a0 - 0.14, yaw: Math.PI / 2, pitch: -0.77, feet: y });
       await frames(page, 4);
@@ -323,6 +334,56 @@ try {
   await frames(page, 4);
   await page.keyboard.press('KeyE');
   check('에어컨을 켬', await until(page, () => window.__room.state.get('climate.ac.on') === true, null, 5000));
+  check('방 온도를 셈함', await page.evaluate(() => { const c = window.__room.climate; return Number.isFinite(c.temp) && c.temp > -30 && c.temp < 45 && /°C$/.test(c.describe().text); }));
+  // ── 눌러 여닫는 것, 바닥에 앉기, 건조대 옮기기(2026-12-16, 사용자 사진)
+  await setPose(page, { x: 3.5, z: 1.15, yaw: 0, pitch: -1.05, feet: 0 });
+  await frames(page, 4);
+  await page.keyboard.press('KeyE');
+  const fridgeOpen = () => ['lower', 'upper'].some((k) => window.__room.state.get(`kitchen.fridge.${k}.open`) === true);
+  check('냉장고 문을 눌러 엶', await until(page, fridgeOpen, null, 5000));
+  await page.evaluate(() => { for (const k of ['lower', 'upper']) window.__room.state.set(`kitchen.fridge.${k}.open`, false); });
+  await setPose(page, { x: 1.75, z: 0.75, yaw: 0, pitch: -1.15, feet: 0 });
+  await frames(page, 4);
+  await page.keyboard.press('KeyE');
+  check('쓰레기통 뚜껑을 눌러 엶', await until(page, () => window.__room.state.get('bin.open') === true, null, 5000));
+  await page.evaluate(() => window.__room.state.set('bin.open', false));
+  await setPose(page, { x: 1.2, z: 2.2, yaw: 0, pitch: 0, feet: 0 });
+  await frames(page, 4);
+  await page.keyboard.press('KeyX');
+  const satDown = await until(page, () => window.__room.player.resting === 'sit' && Math.abs(window.__room.camera.position.y - 0.81) < 0.12, null, 10000);
+  check('X 키로 바닥에 앉음', satDown, `눈높이 ${(await pose(page)).y.toFixed(2)}`);
+  await page.keyboard.press('KeyX');
+  check('다시 눌러 일어남', await until(page, () => window.__room.player.resting === null && window.__room.camera.position.y > 1.5, null, 10000));
+  const rack0 = await page.evaluate(() => window.__room.dryingRack?.state());
+  if (rack0) {
+    await setPose(page, { x: rack0.x, z: rack0.z - 0.5, yaw: Math.PI, pitch: -0.95, feet: 0 });
+    await frames(page, 4);
+    await page.keyboard.press('KeyE');
+    check('건조대를 눌러 듦', await until(page, () => window.__room.dryingRack.state().mode === 'held', null, 5000));
+    await setPose(page, { x: 1.9, z: 1.7, yaw: Math.PI / 2, pitch: -0.3, feet: 0 }); // 책상 방 가운데 빈 곳에서 서쪽을 보고
+    await frames(page, 4);
+    const put = await page.evaluate(() => window.__room.dryingRack.place('open') && window.__room.dryingRack.state());
+    check('건조대를 내 앞에 펼쳐 놓음', !!put && put.mode === 'open' && Math.abs(put.x - (1.9 - 0.75)) < 0.02, JSON.stringify(put));
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1500);
+    await page.keyboard.up('KeyW');
+    const stopped = await pose(page);
+    check('놓은 건조대 앞에서 멈춤', stopped.x > 1.55, `x=${stopped.x.toFixed(2)}`);
+    await page.evaluate(() => window.__room.dryingRack.reset());
+  } else check('건조대가 있음', false);
+  // ── 생활 수치와 「상태」 칸(2026-12-16): 먹으면 배고픔이 줄고, V 키로 상태를 봐요.
+  const ate = await page.evaluate(() => {
+    const life = window.__room.life;
+    if (!life) return null;
+    life.set({ hunger: 0.9 });
+    const ok = life.eat('rice');
+    return { ok, hunger: life.state().hunger, words: life.describe().map((d) => d.word) };
+  });
+  check('밥을 먹으면 배고픔이 줄어듦', !!ate && ate.ok && Math.abs(ate.hunger - 0.4) < 0.01, JSON.stringify(ate));
+  await page.keyboard.press('KeyV');
+  check('V 키로 「상태」 칸을 엶', await until(page, () => window.__room.life.shown === true && !document.querySelector('.room-status-panel').hidden, null, 5000));
+  await page.keyboard.press('KeyV');
+  check('다시 눌러 닫음', await until(page, () => window.__room.life.shown === false, null, 5000));
   // ── 집 앞 강변길과 가로등(2026-12-16): 길 두 갈래와 약 9 m마다 선 낮은 길등. 기둥에는 부딪혀요.
   const laneInfo = await page.evaluate(() => {
     const c = window.__room, L = c.lanes;
@@ -650,6 +711,20 @@ try {
   check('열린 문으로 책상 방에 들어감', through);
   await desk.close();
 
+  // ── 다시 열면 있던 층에서 시작해요(2026-12-16): 1층 빈 집에 서 있다가 다시 열어요.
+  const memCtx = await browser.newContext({ viewport: { width: 480, height: 360 } });
+  const mp = await open(memCtx, '?debug=1&t=12:20');
+  await until(mp, () => window.__room.collision.outsideReady, null, 30000);
+  await setPose(mp, { x: -1.2, z: 3.6, yaw: Math.PI / 2, pitch: 0, feet: -5.32 });
+  const wrote = await until(mp, () => { try { return Math.abs(JSON.parse(localStorage.getItem('room-pose')).feet + 5.32) < 0.05; } catch { return false; } }, null, 20000);
+  await mp.reload({ waitUntil: 'load' });
+  await mp.waitForFunction('window.__room && window.__room.player && window.__room.collision.outsideReady', null, { timeout: 90000 }).catch(() => {});
+  await frames(mp, 6);
+  const back = await mp.evaluate(() => ({ ...window.__room.player.getPose(), feet: window.__room.player.feet }));
+  check('다시 열면 있던 층(1층)에서 시작함', wrote && Math.abs(back.feet + 5.32) < 0.05 && Math.abs(back.x + 1.2) < 0.3 && Math.abs(back.z - 3.6) < 0.3,
+    `x ${back.x.toFixed(2)} z ${back.z.toFixed(2)} 발 ${back.feet.toFixed(2)}`);
+  await memCtx.close();
+
   // ── 주소의 # 값
   const hashCtx = await browser.newContext({ viewport: { width: 480, height: 360 } });
   const hp = await open(hashCtx, '?debug=1#t-2100--lights-off');
@@ -666,7 +741,7 @@ try {
   const touch = (type, id, x, y) => tp.evaluate(([t, i, cx, cy]) => {
     document.getElementById('view').dispatchEvent(new PointerEvent(t, { pointerId: i, pointerType: 'touch', clientX: cx, clientY: cy, bubbles: true, cancelable: true, isPrimary: true }));
   }, [type, id, x, y]);
-  check('점프·수그리기·달리기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 3);
+  check('점프·수그리기·달리기·앉기 버튼이 보임', (await tp.locator('.room-actions button').count()) === 4);
   // 달리기는 버튼으로만 켜져요. 이동 막대를 끝까지 밀어도 걷기예요.
   const label = () => tp.evaluate(() => document.querySelector('.room-move-label').textContent);
   check('처음에는 걷기로 표시', (await label()) === '걷기');

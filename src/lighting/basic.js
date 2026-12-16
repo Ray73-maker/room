@@ -58,6 +58,7 @@ export function create(ctx) {
       light.shadow.camera.near = 0.05;
       light.shadow.camera.far = 9;
       light.shadow.bias = -0.0006;
+      light.shadow.normalBias = 0.02; // 빛이 스치는 면(문틀 안쪽)에 톱니 얼룩이 지지 않게
       light.shadow.radius = 4;
       light.name = def.name;
       group.add(light, light.target);
@@ -69,7 +70,7 @@ export function create(ctx) {
       light.target.position.set(def.x - 0.36, deskH, def.z);
       light.name = def.name;
       group.add(light, light.target);
-      lamps.push({ def, light, full: 1.3 }); // 책상 위가 천장 등 아래보다 서너 배 밝은 정도
+      lamps.push({ def, light, full: 0.34 }); // 책상 위가 천장 등 아래와 비슷하거나 조금 더 밝은 정도(1.3은 책상이 하얗게 날아가 눈부셨어요, 2026-12-16)
     }
   }
 

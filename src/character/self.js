@@ -19,7 +19,7 @@ export function create(ctx) {
   root.traverse((o) => o.layers.set(o.isSkinnedMesh ? C.layer : C.headLayer));
   ctx.camera.layers.enable(C.layer);
 
-  const w = { stand: 1, crouch: 0, sit: 0, lie: 0 };
+  const w = { stand: 1, crouch: 0, sit: 0, sitFloor: 0, lie: 0 };
   // 서 있을 때 몸은 발로 서 있는 자리에 고정하고, 카메라가 몸의 눈을 따라가요(2026-12-14 사용자 영상: 몸이 눈을
   // 축으로 돌아서 제자리에서 돌기만 해도 발이 바닥에서 원을 그리며 미끄러졌어요).
   // 고개를 똑바로 든 눈의 자리(몸 기준)를 서기·수그리기 자세마다 재 두어요. 이 눈이 서 있는 자리 위에 오게 몸을 놓아요.
@@ -98,15 +98,16 @@ export function create(ctx) {
     if (!s) return;
     // 자세 무게: 지금 자세 쪽으로 0.6초쯤에 걸쳐 옮겨 가요.
     const target = {
-      sit: s.rest === 'sit' ? 1 : 0,
+      sit: s.rest === 'sit' && !s.floorSit ? 1 : 0,
+      sitFloor: s.rest === 'sit' && s.floorSit ? 1 : 0,
       lie: s.rest === 'lie' ? 1 : 0,
       crouch: s.rest ? 0 : s.crouch,
     };
-    target.stand = Math.max(0, 1 - target.sit - target.lie - target.crouch);
+    target.stand = Math.max(0, 1 - target.sit - target.sitFloor - target.lie - target.crouch);
     const k = first ? 1 : 1 - Math.exp(-dt * 5);
     for (const key of Object.keys(w)) w[key] += (target[key] - w[key]) * k;
     const lie = w.lie;
-    const a = Math.min(1, w.sit + w.lie);
+    const a = Math.min(1, w.sit + w.sitFloor + w.lie);
     let v = 0;
     let jumped = false;
     if (dt > 0 && lastX !== null) {
@@ -143,7 +144,7 @@ export function create(ctx) {
     walk.run = Math.max(0, Math.min(1, (speed - 1.3) / 0.8));
     phase += (Math.max(speed, turnV) / (C.stride.walk + (C.stride.run - C.stride.walk) * walk.run)) * Math.PI * 2 * dt;
     walk.phase = phase;
-    walk.amount = Math.max(Math.min(1, speed / 0.45), Math.min(0.3, turnV)) * Math.max(0, 1 - w.sit - w.lie);
+    walk.amount = Math.max(Math.min(1, speed / 0.45), Math.min(0.3, turnV)) * Math.max(0, 1 - w.sit - w.sitFloor - w.lie);
     const look = s.rest === 'lie' ? { pitch: s.headPitch, yaw: s.headYaw } : { pitch: s.pitch };
     look.walk = walk;
     applyPose(body.bones, w, look);

@@ -12,7 +12,7 @@ const PICK_MS = 60 * 1000; // 1분마다 방의 시각에 맞는 시간을 다�
 
 export function weatherUrl(site) {
   return `https://api.open-meteo.com/v1/forecast?latitude=${site.lat.toFixed(2)}&longitude=${site.lon.toFixed(2)}`
-    + '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,weather_code,wind_speed_10m,wind_direction_10m'
+    + '&hourly=cloud_cover,cloud_cover_low,cloud_cover_mid,cloud_cover_high,weather_code,wind_speed_10m,wind_direction_10m,temperature_2m'
     + '&past_days=2&forecast_days=3&wind_speed_unit=ms&timezone=Asia%2FSeoul';
 }
 
@@ -41,6 +41,7 @@ export function pickHour(data, t) {
     code: num('weather_code', 0),
     windSpeed: num('wind_speed_10m', 3),
     windDir: num('wind_direction_10m', 270),
+    temp: num('temperature_2m', null), // 바깥 기온(°C). 없으면 null
   };
 }
 
@@ -90,6 +91,7 @@ export function createWeather({ params, time, site, fetchFn = globalThis.fetch }
         target = picked;
         w.source = 'live';
         w.code = picked.code;
+        w.temp = picked.temp; // 방 온도 계산(src/life/roomTemp.js)이 써요
         if (first) { Object.assign(w, picked); first = false; }
       }
     }

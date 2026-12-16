@@ -113,11 +113,16 @@ test('침대 방의 네 벽으로 걸어가면 벽이나 그 앞 가구에서 �
     const west = walk(col, { x: -1.6, z: 3.0 }, [-1, 0], 4, dt);
     assert.ok(close(west.x, B.x0 + R), `서쪽 벽 dt=${dt}: x=${west.x}`);
 
-    // 남쪽 벽 가운데(x −1.68~−1.16)에는 빨래 건조대가 서 있어서 그 서쪽에서 재요(2026-12-16).
+    // 빨래 건조대는 들어 옮기는 물건이라(src/furniture/dryingRack.js가 자리를 알려 줘요) 고정 장애물에 없어요.
     const south = walk(col, { x: -2.3, z: 3.0 }, [0, 1], 4, dt);
     assert.ok(close(south.z, B.z1 - R), `남쪽 벽 dt=${dt}: z=${south.z}`);
-    const rack = walk(col, { x: -1.4, z: 3.0 }, [0, 1], 4, dt);
-    assert.ok(close(rack.z, FURNITURE.dryingRack.z0 - R), `건조대 dt=${dt}: z=${rack.z}`);
+    // 건조대를 놓으면 그 앞에서 멈춰요(벽에 기대어 세운 처음 자리).
+    const K = layout.HOUSEHOLD.dryingRack;
+    const placed = createCollision(layout);
+    placed.setDynamic('dryingRack', { type: 'segment', thickness: K.leanDepth, above: -0.5, below: 1.2,
+      x0: K.start.x - K.w / 2, z0: K.start.z + K.leanDepth / 2, x1: K.start.x + K.w / 2, z1: K.start.z + K.leanDepth / 2 });
+    const rack = walk(placed, { x: K.start.x, z: 3.0 }, [0, 1], 4, dt);
+    assert.ok(close(rack.z, K.start.z - R), `건조대 dt=${dt}: z=${rack.z}`);
 
     // 남쪽으로 더 나온 부분의 동쪽 벽
     const east = walk(col, { x: -1.6, z: 4.35 }, [1, 0], 4, dt);

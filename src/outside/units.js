@@ -328,7 +328,8 @@ export function createUnits(ctx, { room, facade }) {
     frame(d.a1 - j, d.a1, F.y, F.y + d.head);
     frame(d.a0 + j, d.a1 - j, F.y + d.head - j, F.y + d.head);
     // 문턱: 돌 바닥 위에 낮은 쇠 턱
-    kc.box(d.a0 + j, d.a1 - j, F.y - 0.05, F.y, d.z0 - 0.02, d.z1, (nx, ny) => (ny > 0.5 ? stone : null));
+    // 계단실 벽의 문 구멍 아래 윗면(돌)과 같은 높이에 놓으면 두 면이 겹쳐 아이패드에서 줄무늬로 깨져 보여요(2026-12-16, 사용자 사진). 4 mm 올려요.
+    kc.box(d.a0 + j, d.a1 - j, F.y - 0.05, F.y + 0.004, d.z0 - 0.02, d.z1, (nx, ny) => (ny > 0.5 ? stone : null));
     kc.box(d.a0 + j, d.a1 - j, F.y, F.y + 0.015, d.z1 - T - 0.02, d.z1 - T + 0.02, outFace(steel));
     k.box(d.a0 + j, d.a1 - j, F.y, F.y + 0.015, d.z1 - T - 0.02, d.z1 - T + 0.02, inFace(steel));
 
@@ -406,6 +407,10 @@ export function createUnits(ctx, { room, facade }) {
       place(tNow === target);
     });
 
+    // 센서등(2026-12-16, 사용자 요청 「조명 추가」: 밤에 빈 집이 캄캄해 스위치를 못 찾았어요): 어두울 때 들어가면 등이 저절로 켜지고,
+    // 나가서 몇 초 지나면 꺼져요. 스위치를 직접 누르면 그 뒤로는 손대지 않아요.
+    const sensor = { auto: false, away: 0 };
+
     // ── 스위치: 판과 누름판(켜짐·꺼짐 두 모양을 만들어 두고 바꿔 보여요)
     for (const sw of F.switches) {
       const holder = new Group();
@@ -439,7 +444,10 @@ export function createUnits(ctx, { room, facade }) {
       ctx.interact?.add(holder, {
         id: sw.id,
         label: () => (ctx.state.get(sw.key) ? '불 끄기' : '불 켜기'),
-        onUse: () => ctx.state.set(sw.key, !ctx.state.get(sw.key)),
+        onUse: () => {
+          sensor.auto = false;
+          ctx.state.set(sw.key, !ctx.state.get(sw.key));
+        },
       });
       node.add(holder);
     }
@@ -477,7 +485,25 @@ export function createUnits(ctx, { room, facade }) {
       return 2 * w * dp + 2 * (w + dp) * h;
     });
     const level = F.lamps.map((lamp) => (ctx.state?.get(lamp.key) ? 1 : 0));
+    const SENSOR = U.sensor;
     updaters.push((dt) => {
+      const pl = ctx.player;
+      if (pl && SENSOR && !ctx.params?.capture) {
+        const p = pl.getPose(), m = 0.1;
+        const here = Math.abs((pl.feet ?? 0) - F.y) < 0.6 && F.rooms.some(({ box: b }) => p.x > b.x0 - m && p.x < b.x1 + m && p.z > b.z0 - m && p.z < b.z1 + m);
+        const dark = (ctx.sun?.elevation ?? 90) < SENSOR.darkBelowDeg;
+        if (here && dark && !sensor.auto && F.lamps.every((l) => !ctx.state.get(l.key))) {
+          sensor.auto = true;
+          for (const l of F.lamps) ctx.state.set(l.key, true);
+        }
+        if (sensor.auto) {
+          if (here) sensor.away = 0;
+          else if ((sensor.away += dt) > SENSOR.offAfter) {
+            sensor.auto = false;
+            for (const l of F.lamps) ctx.state.set(l.key, false);
+          }
+        }
+      }
       // 등은 스위치를 누르면 0.12초쯤에 걸쳐 켜지고 꺼져요.
       F.lamps.forEach((lamp, i) => {
         if (i >= un.uLampCol.value.length) return;

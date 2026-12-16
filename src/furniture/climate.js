@@ -5,26 +5,37 @@
 // 자리와 크기는 src/layout.js의 CLIMATE, 상태 값은 climate.boiler.on·climate.ac.on이에요.
 import { CanvasTexture, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { box, cylinder } from '../world/util.js';
+import { kstParts } from '../sun.js';
+import { feelOf, seasonalOutside, shownTemp, stepRoomTemp } from '../life/roomTemp.js';
 
-function screen(text, sub, on) {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 72;
+const STORE_KEY = 'room.climate.v1'; // 방 온도와 난방·냉방 켬(이 기기 안에만)
+
+function drawScreen(c, { on, setC, now }) {
   const g = c.getContext('2d');
   g.fillStyle = on ? '#1d2a26' : '#151617';
   g.fillRect(0, 0, 128, 72);
+  g.textBaseline = 'alphabetic';
   if (on) {
     g.fillStyle = '#ffb35c';
-    g.font = 'bold 34px sans-serif';
+    g.font = 'bold 30px sans-serif';
     g.textAlign = 'right';
-    g.fillText(text, 120, 46);
+    g.fillText(`${setC}°C`, 120, 42);
     g.font = '15px sans-serif';
     g.textAlign = 'left';
-    g.fillText(sub, 8, 22);
-    g.fillRect(8, 56, 112, 3);
+    g.fillText('난방', 8, 22);
+    g.fillRect(8, 48, 112, 2);
+    g.font = '14px sans-serif';
+    g.fillText(`지금 ${now}°`, 8, 66);
+  } else {
+    // 꺼져 있어도 지금 방 온도는 흐리게 보여요(실제 조절기처럼).
+    g.fillStyle = '#8d9aa0';
+    g.font = '14px sans-serif';
+    g.textAlign = 'left';
+    g.fillText('실내', 8, 22);
+    g.font = 'bold 28px sans-serif';
+    g.textAlign = 'right';
+    g.fillText(`${now}°`, 120, 52);
   }
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  return t;
 }
 
 export function create(ctx) {
@@ -46,15 +57,66 @@ export function create(ctx) {
   boiler.add(lcd);
   const btn = cylinder(boiler, 0.011, 0.011, 0.006, mat('lampFrame'), B.x, B.y - B.h * 0.28, B.depth + 0.002);
   btn.rotation.x = Math.PI / 2;
-  const screens = { on: screen(`${B.setC}°C`, '난방', true), off: screen('', '', false) };
   const boilerKey = 'climate.boiler.on';
-  const applyBoiler = (on) => {
-    lcd.material.map = on ? screens.on : screens.off;
-    lcd.material.color.setScalar(on ? 1 : 0.6);
+  const acKey = 'climate.ac.on';
+
+  // ── 방 온도(점검 문제 6): 난방·냉방·열린 창·바깥 기온에 따라 실제 시간으로 바뀌어요. 값은 CLIMATE.room.
+  // 시각을 바꿔 보는 중(?t=)과 화면 찍기에서는 기기에 적지 않아요.
+  const R = { ...C.room, boilerSet: B.setC };
+  const frozen = ctx.params?.capture === true || ctx.params?.time != null;
+  const outside = () => {
+    const live = ctx.weather?.temp;
+    if (Number.isFinite(live)) return live;
+    const p = kstParts(ctx.time.now());
+    return seasonalOutside(p.month, p.hour + p.minute / 60);
+  };
+  const openWindows = () => (ctx.layout.WINDOWS ?? []).filter((w) => ctx.state.get(`window.${w.id}.open`)).length;
+  const env = () => ({ out: outside(), boiler: !!ctx.state.get(boilerKey), ac: !!ctx.state.get(acKey), open: openWindows() });
+  let temp = R.start;
+  if (!frozen) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
+      if (saved && Number.isFinite(saved.temp)) {
+        temp = saved.temp;
+        if (saved.boiler) ctx.state.set(boilerKey, true);
+        if (saved.ac) ctx.state.set(acKey, true);
+        // 자리를 비운 동안에도 방은 식거나 데워져요(창은 닫힌 것으로 쳐요).
+        const gone = Number.isFinite(saved.at) ? Math.max(0, (Date.now() - saved.at) / 1000) : 0;
+        temp = stepRoomTemp(temp, R, gone, { ...env(), open: 0 });
+      }
+    } catch { /* 저장소를 쓸 수 없는 브라우저 */ }
+  }
+  const save = () => {
+    if (frozen) return;
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify({ temp: +temp.toFixed(2), at: Date.now(), boiler: !!ctx.state.get(boilerKey), ac: !!ctx.state.get(acKey) }));
+    } catch { /* 저장할 수 없으면 그냥 넘어가요 */ }
+  };
+  ctx.climate = {
+    get temp() { return temp; },
+    get outside() { return outside(); },
+    describe: () => ({ temp, text: `${shownTemp(temp)}°C`, word: feelOf(temp, R), outside: `${Math.round(outside())}°C` }),
+    set(v) { if (Number.isFinite(v)) temp = v; },
+  };
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 128; canvas.height = 72;
+  const lcdTex = new CanvasTexture(canvas);
+  lcdTex.colorSpace = SRGBColorSpace;
+  lcd.material.map = lcdTex;
+  let lcdKey = '';
+  const applyBoiler = () => {
+    const on = !!ctx.state.get(boilerKey), now = shownTemp(temp);
+    const k = `${on}|${now}`;
+    if (k === lcdKey) return;
+    lcdKey = k;
+    drawScreen(canvas, { on, setC: B.setC, now });
+    lcdTex.needsUpdate = true;
+    lcd.material.color.setScalar(on ? 1 : 0.75);
     lcd.material.needsUpdate = true;
   };
-  applyBoiler(!!ctx.state.get(boilerKey));
-  ctx.state.on(boilerKey, (v) => applyBoiler(!!v));
+  applyBoiler();
+  ctx.state.on(boilerKey, () => { applyBoiler(); save(); });
   ctx.interact.add(boiler, {
     id: 'boiler',
     label: () => (ctx.state.get(boilerKey) ? '난방 끄기' : '난방 켜기'),
@@ -84,14 +146,13 @@ export function create(ctx) {
   const ledMat = new MeshStandardMaterial({ color: 0x223322, emissive: 0x000000, roughness: 0.4 });
   const led = cylinder(ac, 0.004, 0.004, 0.002, ledMat, A.x1 - 0.08, A.y0 + 0.065, zf - 0.001, { cast: false });
   led.rotation.x = Math.PI / 2;
-  const acKey = 'climate.ac.on';
   let flapT = ctx.state.get(acKey) ? 1 : 0;
   const applyAc = (on) => {
     ledMat.emissive.setHex(on ? 0x3bff7a : 0x000000);
     ledMat.emissiveIntensity = on ? 1.6 : 0;
   };
   applyAc(!!ctx.state.get(acKey));
-  ctx.state.on(acKey, (v) => applyAc(!!v));
+  ctx.state.on(acKey, (v) => { applyAc(!!v); save(); });
   const setFlap = (t) => { flapPivot.rotation.x = -t * A.flapDeg * (Math.PI / 180); };
   setFlap(flapT);
   ctx.interact.add(ac, {
@@ -102,9 +163,16 @@ export function create(ctx) {
   root.add(ac);
 
   ctx.scene.add(root);
+  let saveIn = R.saveEvery;
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') save(); });
   return {
     object3d: root,
     update(dt) {
+      // 방 온도: 화면이 멈췄다 돌아와도 한 번에 너무 많이 가지 않게 dt는 그대로(프레임 시간), 비운 시간은 열 때 따로 셈해요.
+      temp = stepRoomTemp(temp, R, dt, env());
+      applyBoiler();
+      saveIn -= dt;
+      if (saveIn <= 0) { saveIn = R.saveEvery; save(); }
       const goal = ctx.state.get(acKey) ? 1 : 0;
       if (flapT === goal) return;
       flapT = goal > flapT ? Math.min(goal, flapT + dt / 1.2) : Math.max(goal, flapT - dt / 1.2);

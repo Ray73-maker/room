@@ -38,7 +38,7 @@ const CSS = `
 .room-scope-btn.is-on, .room-scope-zoom button.is-on { background: rgba(255, 255, 255, 0.92); color: #1b1d22; }
 .room-scope-zoom {
   position: fixed;
-  top: calc(max(12px, env(safe-area-inset-top, 0px)) + 92px);
+  top: calc(max(12px, env(safe-area-inset-top, 0px)) + 138px);
   right: max(14px, env(safe-area-inset-right, 0px));
   z-index: 8;
   display: flex; flex-direction: column; align-items: flex-end; gap: 6px;

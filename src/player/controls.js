@@ -32,7 +32,7 @@ const MIN_HFOV = 64; // 세로 화면에서도 이만큼(도)은 옆으로 보�
 function loadPose() {
   try {
     const p = JSON.parse(localStorage.getItem(POSE_KEY) || 'null');
-    if (p && [p.x, p.z, p.yaw, p.pitch].every(Number.isFinite)) return { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch };
+    if (p && [p.x, p.z, p.yaw, p.pitch].every(Number.isFinite)) return { x: p.x, z: p.z, yaw: p.yaw, pitch: p.pitch, feet: Number.isFinite(p.feet) ? p.feet : 0 };
   } catch { /* 저장소를 쓸 수 없는 브라우저 */ }
   return null;
 }
@@ -55,7 +55,6 @@ export function createPlayer(ctx) {
   // 저장된 자리가 지금은 설 수 없는 곳(물, 걸을 수 있는 범위 밖)이면 처음 자리에서 시작해요.
   // 그 사이에 길·잔교·걸을 수 있는 범위가 바뀌면 옛 자리에 갇힐 수 있어요(2026-12-16, 사용자가 숲에 갇힘).
   const standable = (x, z) => !ctx.collision?.canStand || ctx.collision.canStand(x, z);
-  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius) && standable(saved.x, saved.z)) Object.assign(pose, saved);
   let saveTimer = 0;
   let savedText = '';
   const vel = { x: 0, z: 0 };
@@ -80,6 +79,14 @@ export function createPlayer(ctx) {
     return Number.isFinite(g) ? g : fallback;
   };
   const passBelow = () => feet + (onGround() ? STEP_UP : CLIMB);
+  // 마지막 자리는 발 높이까지 되살려요(1·2층 빈 집이나 바깥 땅에서 나갔다 와도 그 층에서 시작해요. 2026-12-16 점검 문제 1).
+  // 이때는 바깥(빈 집·계단실·땅)이 아직 준비되지 않았으므로, 그 층에서 막힌 자리인지는 바깥이 준비된 뒤 한 번 더 봐요(checkSaved).
+  let checkSaved = false;
+  if (saved && ctx.collision?.isFree(saved.x, saved.z, P.radius, saved.feet + STEP_UP) && standable(saved.x, saved.z)) {
+    pose.x = saved.x; pose.z = saved.z; pose.yaw = saved.yaw; pose.pitch = saved.pitch;
+    feet = ground = saved.feet;
+    checkSaved = true;
+  }
 
   const keys = new Set();
   let locked = false;
@@ -91,6 +98,7 @@ export function createPlayer(ctx) {
   let hoverTimer = 0;
   let crouchBtn = null;
   let runBtn = null;
+  let sitBtn = null;
   let stickEl = null;
   let moveLabel = null;
   // 배에서 힘껏 저을 때 남은 힘을 보여 주는 막대(2026-12-15). 터치 화면은 이동 막대 아래 글 옆에, 컴퓨터는 아래 가운데에 떠요.
@@ -262,6 +270,16 @@ export function createPlayer(ctx) {
     enabled: true,
     get crouching() { return crouching; },
     get running() { return isRunning(); },
+    /** 생활 수치(src/ui/status.js)가 읽는 지금 하는 일 */
+    get activity() {
+      const v = Math.hypot(vel.x, vel.z);
+      return {
+        rest: rest ? rest.kind : null,
+        sprint: !!rest?.sprinting,
+        moving: !rest && v > 0.2,
+        running: !rest && isRunning() && v > P.walkSpeed * 1.1,
+      };
+    },
     get airborne() { return !onGround(); },
     /** 발 높이(바닥이면 0, 침대 위면 침대 윗면) */
     get feet() { return feet; },
@@ -283,6 +301,8 @@ export function createPlayer(ctx) {
         headYaw: rest?.kind === 'lie' ? rest.headYaw : 0,
         // 배처럼 몸이 앉은 방향에 묶여 있으면, 시선과 몸 방향의 차이만큼 고개와 윗몸이 돌아요.
         seatFixed: rest?.kind === 'sit' && !!rest.seatFixed,
+        // 바닥에 책상다리로 앉았는지(의자에 앉은 자세와 다리 모양이 달라요)
+        floorSit: rest?.kind === 'sit' && !!rest.floor,
         headPitch: rest?.kind === 'lie' ? rest.headPitch : 0,
       };
     },
@@ -292,6 +312,20 @@ export function createPlayer(ctx) {
     get lyingSide() { return rest?.kind === 'lie' ? rest.side : null; },
     /** 의자에 앉아요. { x, z, eyeY, onYaw(yaw, dt), standAt(yaw) → [{x, z}] } */
     sit(seat) { beginRest({ kind: 'sit', ...seat }); },
+    /**
+     * 서 있는 자리 바닥에 책상다리로 앉아요(2026-12-16, 사용자 요청 「어디서든 바닥에 앉기」). 앉아 있으면 일어나요.
+     * 몸은 앉은 방향 그대로 두고, 둘러보면 고개가 먼저 돌고 더 돌면 윗몸이 비틀려요(배에 앉았을 때와 같아요).
+     * 이동 막대를 밀거나 점프(스페이스)를 누르면 일어나요.
+     */
+    sitFloor() {
+      if (rest) { if (rest.floor) standUp(); return; }
+      if (!active() || !onGround()) return;
+      const at = { x: pose.x, z: pose.z, y: feet };
+      beginRest({
+        kind: 'sit', floor: true, seatFixed: true, bodyYaw: pose.yaw, moveText: '바닥에 앉음',
+        x: at.x, z: at.z, eyeY: feet + (P.floorSitEye ?? 0.81), standAt: () => [at],
+      });
+    },
     /** 침대에 누워요. { x, z, eyeY, head: 머리맡 쪽 방향(Vector3), standAt() → [{x, z}], standYaw } */
     lie(bed) {
       beginRest({ kind: 'lie', ...bed, side: 0, headYaw: 0, headPitch: -0.3, body: lyingBody(bed.head, 0, new Quaternion()) });
@@ -347,6 +381,7 @@ export function createPlayer(ctx) {
 
   function isRunning() {
     if (crouching) return false;
+    if (ctx.life && !ctx.life.canRun()) return false; // 체력이 바닥나 숨이 찬 동안(생활 수치)
     if (keys.has('ShiftLeft') || keys.has('ShiftRight')) return true;
     return runOn;
   }
@@ -405,7 +440,7 @@ export function createPlayer(ctx) {
     if (!active()) { apply(); return; }
     if (rest) { updateRest(dt); return; }
     const { f, r } = wish();
-    const speed = crouching ? P.crouchSpeed : isRunning() ? P.runSpeed : P.walkSpeed;
+    const speed = (crouching ? P.crouchSpeed : isRunning() ? P.runSpeed : P.walkSpeed) * (ctx.life?.speed() ?? 1);
     const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
     // 앞은 (-sin, -cos), 오른쪽은 (cos, -sin)이에요. (yaw 0이 북쪽)
     const tx = (-sin * f + cos * r) * speed;
@@ -463,12 +498,23 @@ export function createPlayer(ctx) {
 
     updateHover(dt);
 
+    if (checkSaved && ctx.collision.outsideReady) {
+      checkSaved = false;
+      // 되살린 자리가 그 층에서 막힌 곳이거나 디딜 곳이 없으면(그 사이에 집이 바뀜) 처음 자리로 돌아가요.
+      const below = feet + STEP_UP;
+      if (!ctx.collision.isFree(pose.x, pose.z, P.radius, below) || !Number.isFinite(ctx.collision.groundAt(pose.x, pose.z, below))) {
+        pose.x = start.x; pose.z = start.z;
+        pose.yaw = (start.yawDeg * Math.PI) / 180; pose.pitch = (start.pitchDeg * Math.PI) / 180;
+        feet = ground = 0; feetV = 0; vel.x = vel.z = 0;
+      }
+    }
+
     saveTimer -= dt;
     if (saveTimer <= 0 && !ctx.params.capture) {
       saveTimer = 2;
       // 배 위처럼 설 수 없는 자리는 적어 두지 않아요(다시 열면 그 자리 물 위에 서서 갇혀요).
       if (!standable(pose.x, pose.z)) return;
-      const text = JSON.stringify({ x: +pose.x.toFixed(3), z: +pose.z.toFixed(3), yaw: +pose.yaw.toFixed(3), pitch: +pose.pitch.toFixed(3) });
+      const text = JSON.stringify({ x: +pose.x.toFixed(3), z: +pose.z.toFixed(3), yaw: +pose.yaw.toFixed(3), pitch: +pose.pitch.toFixed(3), feet: +ground.toFixed(2) });
       if (text !== savedText) {
         savedText = text;
         try { localStorage.setItem(POSE_KEY, text); } catch { /* 저장할 수 없으면 그냥 넘어가요 */ }
@@ -496,6 +542,8 @@ export function createPlayer(ctx) {
       if (sp?.tired && runOn) { runOn = false; refreshButtons(); }
       showStamina(sp);
     } else if (rest.kind === 'sit') {
+      // 바닥에 앉아 있을 때 이동 막대나 이동 키를 밀면 일어나요.
+      if (rest.floor && Math.hypot(f, r) > 0.6) { standUp(); apply(dt); return; }
       rest.onYaw?.(pose.yaw, dt);
       if (rest.roll) rollChair(dt, f, r);
     } else {
@@ -614,6 +662,7 @@ export function createPlayer(ctx) {
   // 버튼과 이동 막대 아래 글을 지금 상태에 맞춰요.
   function refreshButtons() {
     if (crouchBtn) crouchBtn.classList.toggle('is-on', crouching);
+    if (sitBtn) sitBtn.classList.toggle('is-on', !!rest?.floor);
     if (runBtn) runBtn.classList.toggle('is-on', runOn);
     refreshMoveLabel();
     if (touchUi) drawStick();
@@ -640,6 +689,7 @@ export function createPlayer(ctx) {
     make('점프', '뛰어오르기', jump);
     crouchBtn = make('수그리기', '수그리기', () => api.setCrouch(!crouching));
     runBtn = make('달리기', '달리기 켜고 끄기', () => api.setRun(!runOn));
+    sitBtn = make('앉기', '바닥에 앉기와 일어나기', () => api.sitFloor());
     (document.getElementById('ui') ?? document.body).appendChild(wrap);
   }
 
@@ -659,6 +709,7 @@ export function createPlayer(ctx) {
     if (MOVE_KEYS.has(e.code)) { keys.add(e.code); ctx.hud.noteInput(); e.preventDefault(); return; }
     if (e.repeat) return;
     if (e.code === 'KeyC') { api.setCrouch(!crouching); e.preventDefault(); }
+    else if (e.code === 'KeyX') { api.sitFloor(); e.preventDefault(); }
     else if (e.code === 'Space') { jump(); e.preventDefault(); }
     else if (e.code === 'KeyE') { ctx.interact.useCenter(); e.preventDefault(); }
   });

@@ -4,7 +4,7 @@
 // 수건걸이, 환풍기, 천장 등과 문 옆 스위치, 서쪽 벽 높은 곳의 작은 불투명 창. 바깥은 건물과 같은 콘크리트예요.
 // 3층 문은 벽 구멍과 방 쪽 문틀을 방 코드(src/world/doors.js, DOORS의 'bath')가 만들고, 문짝과 화장실 쪽은 여기서 만들어요.
 // 배치 값은 src/layout.js의 BUILDING.bath예요.
-import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial } from 'three';
+import { BoxGeometry, CircleGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { buildingLines } from './units.js';
 
@@ -174,7 +174,9 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     const sideMat = F.side === 'room' ? null : sides[F.side] ?? null;
     const ks = createBlocks(); // 문 바깥쪽(2·1층 빈 집 빛)
     const frameEnd = F.side === 'room' ? ln.xW - 0.012 : F.sideX + 0.012;
-    const xm = F.side === 'room' ? frameEnd : (x1 + F.sideX) / 2;
+    // 닫힌 문짝의 바깥 면(x1 + T)에서 나눠요. 그 바깥쪽 문틀과 문턱은 옆방 빛을 받아야, 화장실 불이 꺼져 있어도
+    // 문짝 앞에 검은 띠가 생기지 않아요(2026-12-16, 사용자 사진 「여기 이상」).
+    const xm = x1 + T;
     const jambs = (kk, xa, xb) => {
       kk.box(xa, xb, fy, head, F.a0, F.a0 + j, trim);
       kk.box(xa, xb, fy, head, F.a1 - j, F.a1, trim);
@@ -182,6 +184,20 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     };
     jambs(k, x1 - 0.012, xm);
     if (sideMat) jambs(ks, xm, frameEnd);
+    else {
+      // 3층: 방 쪽 문틀(src/world/doors.js)과 같은 재질로 문짝 앞까지 이어요.
+      const frameMat = ctx.materials?.get?.('doorFrame') ?? new MeshStandardMaterial({ color: TRIM, roughness: 0.5 });
+      const piece = (xa, xb, ya, yb, za, zb) => {
+        const m = new Mesh(new BoxGeometry(xb - xa, yb - ya, zb - za), frameMat);
+        m.position.set((xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2);
+        m.receiveShadow = false; // 좁게 들어간 면이라 그림자 가장자리가 거칠게 보여서 받지 않아요(src/world/doors.js와 같아요)
+        m.userData.static = true;
+        node.add(m);
+      };
+      piece(xm, frameEnd, F.y, head, F.a0, F.a0 + j);
+      piece(xm, frameEnd, F.y, head, F.a1 - j, F.a1);
+      piece(xm, frameEnd, head - j, head, F.a0 + j, F.a1 - j);
+    }
     // 문선(넓은 테): 화장실 쪽, 그리고 빈 집 쪽
     const casing = 0.05, ct = 0.012;
     const casings = (kk, xa, xb) => {
@@ -251,7 +267,9 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     const t = toiletAt(F, BB);
     cyl(1, 0.3, [t.x - 0.03, fy + 0.15, t.z], null, porcelain, 0.13, 0.11, 24);
     cyl(1, 0.1, [t.x, fy + 0.35, t.z], null, porcelain, t.rx, t.rz, 28);
-    cyl(1, 0.025, [t.x + 0.01, fy + 0.4125, t.z], null, porcelain, t.rx + 0.01, t.rz + 0.005, 28);
+    // 뚜껑 밑: 그릇 안쪽은 그늘진 사기 빛, 그 한가운데에 고인 물(그릇을 파지 않고 원판 두 장으로 깊이를 흉내 내요)
+    cyl(1, 0.004, [t.x + 0.02, fy + 0.402, t.z], null, look(MAT.plaster, 0xdcdfdb, true), t.rx - 0.05, t.rz - 0.045, 24);
+    cyl(1, 0.004, [t.x + 0.035, fy + 0.404, t.z], null, look(MAT.plaster, 0xb9cdd4, true), t.rx - 0.115, t.rz - 0.095, 20);
     k.box(x0, x0 + 0.2, fy + 0.4, fy + 0.8, t.z - 0.19, t.z + 0.19, porcelain);
     cyl(0.02, 0.01, [x0 + 0.1, fy + 0.805, t.z], null, chrome);
     // 수건걸이(변기 위, 창 아래)와 걸린 수건
@@ -284,6 +302,89 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     const VL = BB.vanity, vy = cab1 + 0.05;
     k.box(x0, x0 + VL.depth, vy, vy + VL.h, s.z0 + 0.04, s.z1 - 0.04, look(MAT.metal, 0x9a9da0, true));
     k.box(x0 + VL.depth, x0 + VL.depth + 0.014, vy + 0.006, vy + VL.h - 0.006, s.z0 + 0.05, s.z1 - 0.05, lampLook);
+
+    // ── 눌러 쓰는 것(2026-12-16, 점검 문제 6): 세면대 물, 샤워기 물, 변기 뚜껑과 물 내리기.
+    // 물줄기는 빛을 받지 않는 옅은 색이고, 누르는 자리는 보이지 않는 판이에요. 손이 닿는 거리(PLAYER.reach)를 따라요.
+    const waterMat = new MeshBasicMaterial({ color: 0xcfe4ee, transparent: true, opacity: 0.5, depthWrite: false });
+    const unseen = new MeshBasicMaterial({ visible: false });
+    const plate = (ax0, ax1, ay0, ay1, az0, az1) => {
+      const m = new Mesh(new BoxGeometry(ax1 - ax0, ay1 - ay0, az1 - az0), unseen);
+      m.position.set((ax0 + ax1) / 2, (ay0 + ay1) / 2, (az0 + az1) / 2);
+      node.add(m);
+      return m;
+    };
+    const toggle = (key) => () => ctx.state.set(key, !ctx.state.get(key));
+    // 세면대 수도: 꼭지 끝에서 그릇으로 떨어지는 물줄기
+    const tapKey = `bath.${F.id}.tap`;
+    const tapStream = new Mesh(new CylinderGeometry(0.005, 0.007, 0.12, 8), waterMat);
+    tapStream.position.set(x0 + 0.165, fy + 0.905, sz);
+    tapStream.visible = !!ctx.state?.get(tapKey);
+    node.add(tapStream);
+    ctx.state?.on(tapKey, (v) => { tapStream.visible = !!v; });
+    ctx.interact?.add(plate(x0 + 0.02, x0 + 0.2, fy + 0.845, fy + 1.03, sz - 0.07, sz + 0.07), {
+      id: `bath.${F.id}.tap`, label: () => (ctx.state.get(tapKey) ? '물 잠그기' : '물 틀기'), onUse: toggle(tapKey),
+    });
+    // 샤워기: 머리에서 바닥까지 가는 물줄기 여러 가닥(틀면 천천히 돌아 반짝여요)
+    const showerKey = `bath.${F.id}.shower`;
+    const rain = new Group();
+    rain.position.set(sx, 0, wallN + 0.26);
+    const dropGeo = new CylinderGeometry(0.0022, 0.004, 1.95, 5);
+    for (let i = 0; i < 14; i++) {
+      const a = i * 2.4, r = 0.012 + 0.06 * (((i * 7) % 14) / 14);
+      const drop = new Mesh(dropGeo, waterMat);
+      drop.position.set(r * Math.cos(a), fy + 0.985, r * Math.sin(a));
+      rain.add(drop);
+    }
+    rain.visible = !!ctx.state?.get(showerKey);
+    node.add(rain);
+    ctx.state?.on(showerKey, (v) => { rain.visible = !!v; });
+    ctx.interact?.add(plate(sx - 0.11, sx + 0.11, fy + 0.9, fy + 1.1, wallN, wallN + 0.08), {
+      id: `bath.${F.id}.shower`, label: () => (ctx.state.get(showerKey) ? '샤워기 잠그기' : '샤워기 틀기'), onUse: toggle(showerKey),
+    });
+    // 변기: 뚜껑(물통 쪽 경첩)을 눌러 여닫고, 물통 위 단추로 물을 내려요(고인 물이 돌며 빠졌다가 다시 차요).
+    const lidKey = `bath.${F.id}.lid`;
+    const kl = createBlocks();
+    const hingeX = t.x + 0.01 - (t.rx + 0.01) - 0.005;
+    {
+      const g = new CylinderGeometry(1, 1, 0.025, 28);
+      g.scale(t.rx + 0.01, 1, t.rz + 0.005);
+      kl.geo(g, new Matrix4().makeTranslation(t.x + 0.01 - hingeX, 0.0125, 0), porcelain);
+      g.dispose();
+    }
+    const lidPivot = new Group();
+    lidPivot.position.set(hingeX, fy + 0.4, t.z);
+    lidPivot.add(new Mesh(kl.build(), material));
+    node.add(lidPivot);
+    const LID_OPEN = (96 * Math.PI) / 180;
+    let lidT = ctx.state?.get(lidKey) ? 1 : 0;
+    lidPivot.rotation.z = ease(lidT) * LID_OPEN;
+    ctx.interact?.add(plate(hingeX, t.x + t.rx + 0.03, fy + 0.1, fy + 0.45, t.z - t.rz - 0.01, t.z + t.rz + 0.01), {
+      id: `bath.${F.id}.lid`, label: () => (ctx.state.get(lidKey) ? '변기 뚜껑 닫기' : '변기 뚜껑 열기'), onUse: toggle(lidKey),
+    });
+    const swirl = new Mesh(new CircleGeometry(1, 20), waterMat);
+    swirl.rotation.x = -Math.PI / 2;
+    swirl.position.set(t.x + 0.035, fy + 0.407, t.z);
+    swirl.visible = false;
+    node.add(swirl);
+    let flush = 0; // 물 내리는 중이면 남은 시간(초)
+    ctx.interact?.add(plate(x0, x0 + 0.21, fy + 0.72, fy + 0.84, t.z - 0.19, t.z + 0.19), {
+      id: `bath.${F.id}.flush`, label: '물 내리기', onUse: () => { flush = 2.6; },
+    });
+    updaters.push((dt) => {
+      if (rain.visible) rain.rotation.y += dt * 7;
+      const goal = ctx.state.get(lidKey) ? 1 : 0;
+      if (lidT !== goal) {
+        lidT = goal > lidT ? Math.min(1, lidT + dt / 0.5) : Math.max(0, lidT - dt / 0.5);
+        lidPivot.rotation.z = ease(lidT) * LID_OPEN;
+      }
+      if (flush > 0) {
+        flush = Math.max(0, flush - dt);
+        const q = flush / 2.6; // 1 → 0
+        swirl.visible = flush > 0;
+        swirl.scale.set((t.rx - 0.06) * (0.25 + 0.75 * q), (t.rz - 0.05) * (0.25 + 0.75 * q), 1);
+        swirl.rotation.z += dt * 9;
+      }
+    });
 
     const body = new Mesh(k.build(), material);
     body.name = `${F.name} 화장실 안`;

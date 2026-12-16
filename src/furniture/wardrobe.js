@@ -70,6 +70,7 @@ export function create(ctx) {
         x0: body, z0: hingeZ,
         x1: body + dir * width * Math.sin(angle), z1: hingeZ + dir * width * Math.cos(angle),
         thickness: doorT,
+        above: (ctx.layout.BUILDING?.second ?? -2.66) / 2, // 3층에서만 막아요(같은 자리의 아래층 빈 집에서는 막지 않아요)
       });
     };
     place();

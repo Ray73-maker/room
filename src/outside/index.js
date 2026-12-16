@@ -279,7 +279,8 @@ export function create(ctx) {
     console.warn('지도를 만들지 못했어요:', e);
   }
   {
-    const lamps = [...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS);
+    // 잔교 끝 등과 뱃머리 등을 맨 앞에 둬요(뱃머리 등은 1번 자리이고 배를 따라 매 장면 옮겨요).
+    const lamps = [...(ferry?.lamps ?? []), ...(stairwell?.lamps ?? []), ...(building?.lamps ?? [])].slice(0, FACADE_LAMPS);
     const u = shading.facade.uniforms;
     lamps.forEach((l, i) => {
       u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
@@ -344,6 +345,10 @@ export function create(ctx) {
     units?.update(dt);
     bath?.update(dt);
     ferry?.update(dt);
+    if (ferry?.lamps) {
+      const l = ferry.lamps[1];
+      shading.facade.uniforms.uLampPos.value[1].set(l.x, l.y, l.z, l.radius);
+    }
     sky.position.copy(ctx.camera.position);
     since += dt;
     if (since > 2) {

@@ -114,6 +114,8 @@ export function createInteract(ctx) {
   const pickCenter = () => castNdc(0, 0);
 
   function labelOf(found) {
+    // 망원경으로 멀리 보는 동안에는 가까운 물건의 안내 글(「블라인드 내리기」 등)이 시야를 가리지 않게 숨겨요(2026-12-16, 사용자 사진).
+    if (ctx.telescope?.on) return null;
     if (!found || !found.reachable) return null;
     const { label } = found.entry;
     const text = typeof label === 'function' ? label({ point: found.point, distance: found.distance }) : label;

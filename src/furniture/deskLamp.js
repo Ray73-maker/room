@@ -22,7 +22,7 @@ export function create(ctx) {
   // 팔이 꺾이는 두 관절
   for (const [x, y] of [[0, 0.345], [-0.19, 0.435]]) cylinder(g, 0.012, 0.012, 0.02, body, x, y, 0, o).rotation.x = Math.PI / 2;
   const key = `light.${def.id}.on`;
-  const apply = (on) => { glow.emissiveIntensity = on ? 2.2 : 0; };
+  const apply = (on) => { glow.emissiveIntensity = on ? 1.1 : 0; };
   apply(ctx.state.get(key));
   ctx.state.on(key, apply);
   ctx.interact.add(g, {

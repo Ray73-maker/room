@@ -207,10 +207,11 @@ export function createTerrainModel(O, site) {
     if (shore < 0) h = w.level - 2.5 + 2.5 * smooth(-25, 0, shore);
     else h = Math.min(h, bank);
     let water = shore < 0 ? 1 : 0;
-    // 물가 들판(갈대·마른 풀밭)과 그 앞의 맨 모래톱. 모래톱은 물가에서 수십 m 폭이고, 자리마다 폭이 달라요.
+    // 물가 들판(갈대·마른 풀밭)과 그 앞의 맨 모래톱. 모래톱은 물가에서 10~28 m 폭이고, 자리마다 폭이 달라요.
+    // (처음에는 22~67 m였는데, 겨울에 건물 둘레가 온통 모래밭처럼 보여서 2026-12-16에 좁혔어요. 그 뒤는 마른 풀밭이에요.)
     let sand = smooth(160, 20, shore) * (1 - hillK);
-    const beachW = 22 + 45 * fbm(x / 700 + 3, z / 700 - 9, 2);
-    let beach = smooth(beachW, 6, shore) * (1 - hillK);
+    const beachW = 10 + 18 * fbm(x / 700 + 3, z / 700 - 9, 2);
+    let beach = smooth(beachW, 4, shore) * (1 - hillK);
     let rock = mt.rock;
 
     const isl = islandAt(x, z);

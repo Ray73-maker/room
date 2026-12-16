@@ -1,6 +1,7 @@
 // 방의 것들을 만들 때 함께 쓰는 도우미예요.
-import { BoxGeometry, CylinderGeometry, Mesh } from 'three';
+import { BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Mesh } from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
  * 두 모서리 좌표로 상자를 만들어 parent에 넣어요.
@@ -40,6 +41,43 @@ export function cylinder(parent, r0, r1, h, material, x, y, z, o = {}) {
   if (!o.moving) mesh.userData.static = true;
   parent.add(mesh);
   return mesh;
+}
+
+/**
+ * 작은 부품이 많은 물건을 재질별로 한 덩어리씩 합쳐요(그리는 횟수를 줄여요). 움직이지 않는 것에만 써요.
+ * group은 부모에 붙이기 전의 것이어야 해요(자리와 돌린 각은 합친 모양에 녹아들어요). 돌려받은 Group을 대신 붙여요.
+ * 재질이 꼭짓점 색을 쓰면(vertexColors) 부품마다 mesh.userData.tint(16진 색)로 칠해요. 여러 색의 작은 물건을 한 번에 그릴 수 있어요.
+ */
+export function bake(group) {
+  group.updateMatrixWorld(true);
+  const buckets = new Map();
+  group.traverse((m) => {
+    if (!m.isMesh) return;
+    const geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    geo.applyMatrix4(m.matrixWorld);
+    for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') geo.deleteAttribute(k);
+    if (m.material.vertexColors) {
+      const c = new Color(m.userData.tint ?? 0xffffff);
+      const n = geo.attributes.position.count, arr = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+      geo.setAttribute('color', new BufferAttribute(arr, 3));
+    }
+    const key = `${m.material.uuid}:${m.castShadow ? 1 : 0}`;
+    if (!buckets.has(key)) buckets.set(key, { material: m.material, cast: m.castShadow, geos: [] });
+    buckets.get(key).geos.push(geo);
+    m.geometry.dispose();
+  });
+  const out = new Group();
+  out.name = group.name;
+  for (const { material, cast, geos } of buckets.values()) {
+    const mesh = new Mesh(mergeGeometries(geos, false), material);
+    for (const x of geos) x.dispose();
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    mesh.userData.static = true;
+    out.add(mesh);
+  }
+  return out;
 }
 
 export const wallsById = (layout) => Object.fromEntries(layout.WALLS.map((w) => [w.id, w]));

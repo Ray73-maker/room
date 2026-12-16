@@ -233,6 +233,9 @@ export const FURNITURE = {
     h: 0.86, // 상판 윗면
     washer: [1.9, 2.5], sink: [2.58, 3.02], // 세탁기·개수대 자리(x)
     upper: { y0: 1.45, y1: 2.2, depth: 0.33 },
+    // 눌러서 여닫는 것(2026-12-16, 사용자 사진): 다 열린 각(도)과 세탁 한 번에 걸리는 시간(초).
+    // 냉장고 문은 동쪽 벽에, 위 수납장 동쪽 문은 냉장고 위 전자레인지에 닿지 않을 만큼만 열려요.
+    use: { upper: 90, upperEast: 88, base: 95, baseEast: 90, fridge: 88, microwave: 95, washer: 110, cooker: 78, washSeconds: 60 },
   },
   fridge: {
     name: '냉장고', room: 'desk',
@@ -245,7 +248,6 @@ export const FURNITURE = {
   // 빨래 건조대는 침대 방 남쪽 벽에 접어 세워요(콘센트 x −1.74의 동쪽, 두 구석에서 걸어 나올 자리는 비워요).
   shoeCabinet: { name: '신발장', room: 'desk', x0: 0, x1: 0.34, z0: 0, z1: 0.32, h: 1.05 },
   bin: { name: '쓰레기통', room: 'desk', x0: 1.63, x1: 1.87, z0: 0.02, z1: 0.26, h: 0.42 },
-  dryingRack: { name: '빨래 건조대', room: 'bed', x0: -1.68, x1: -1.16, z0: 4.62, z1: 4.8, h: 1.15 },
   chair: {
     name: '바퀴 달린 책상 의자', room: 'desk',
     // 책상과 남쪽 벽 사이. 책상(북쪽)을 보고 앉는 자리예요.
@@ -363,12 +365,49 @@ export const LIGHTS = [
 
 /** 벽 스위치. 높이는 바닥에서 스위치 가운데까지. face는 스위치가 바라보는 방향이에요. */
 // 생활용품 가운데 부딪히지 않는 것들(src/furniture/household.js).
-// entry: 현관문 안쪽 신발 벗는 돌판(문이 열리며 쓸고 지나가는 자리 0.9 m를 덮어요). shoes: [x, z, 돌린 각]. powerStrip: 책상 아래.
+// entry: 현관문 안쪽 신발 벗는 돌판(문이 열리며 쓸고 지나가는 자리 0.9 m를 덮어요). shoes: [x, z, 돌린 각]. shoe: 신발 한 짝의 길이와 너비.
+// powerStrip: 책상 동쪽 옆판의 안쪽 면에 붙여요(2026-12-16, 사용자 사진 「디테일 추가 + 위치 수정(걸어 다닐 때 내가 볼 수 없게)」).
+// 상판 바로 밑·가림판 뒤라서 서서는 어느 쪽에서도 안 보이고, 수그리면 보여요. y·z는 가운데, 긴 쪽이 남북이고 구멍이 서쪽을 봐요.
 export const HOUSEHOLD = {
   entry: { x0: 0, x1: 1.62, z0: 0, z1: 0.95, y: 0.008 },
   shoes: [[0.85, 0.55, 0.12], [1.0, 0.57, -0.08]],
-  powerStrip: { x0: 3.3, x1: 3.62, z0: 2.8, z1: 2.88, wallX: 3.9, plugZ: 3.35, plugY: 0.3 },
+  // 빨래 건조대(2026-12-16, 사용자 사진 「집어서 이동할래!」, src/furniture/dryingRack.js): 들어 옮길 수 있어서 고정 가구가 아니에요.
+  // w·h: 접힌 틀의 폭과 높이. leanDepth: 벽에 기대면 아래가 벽에서 떨어지는 만큼. start: 처음 자리(침대 방 남쪽 벽, 콘센트 동쪽).
+  // open: 펼친 모양(다리 사이 길이, 널대 높이, 날개 길이와 올라간 각). place: 내 앞 얼마에 놓는지. carry: 든 자리(앞·오른쪽·높이·기울기).
+  dryingRack: {
+    w: 0.52, h: 1.15, leanDepth: 0.15,
+    start: { mode: 'lean', x: -1.42, z: 4.635, y: 0, yaw: 0 },
+    open: { len: 0.62, top: 0.9, wing: 0.34, wingDeg: 20 },
+    place: { open: 0.75, folded: 0.5 },
+    carry: { ahead: 0.42, side: 0.34, lift: 0.12, tilt: 0.1 },
+  },
+  // 눌러 여는 것의 다 열린 각(도): 신발장 문은 서쪽 벽에 붙을 때까지, 쓰레기통 뚜껑은 뒤로 젖혀져요.
+  open: { shoeCabinet: 86, binLid: 68 },
+  // 여닫는 것의 안을 채웠는지(2026-12-16, 사용자: 「안은 아직 안채웠으면 좋겠어요」 = 수납장·서랍 내부는 비워 둬요).
+  // 먹을 것만 조금 남겨요(사용자가 고름): 냉장실은 'few'(김치 통과 달걀만), 밥솥의 밥은 그대로. 나중에 채울 때 true·'full'로 바꿔요.
+  stock: { kitchenBase: false, kitchenUpper: false, freezer: false, fridge: 'few', washer: false, shoeCabinet: false, bin: false },
+  shoe: { len: 0.27, w: 0.096 },
+  powerStrip: { y: 0.54, z: 2.61, len: 0.34, w: 0.062, h: 0.034, sockets: 4, wallX: D.x1, plugZ: 3.35, plugY: 0.3 + 0.026 },
   router: { x: -0.42, y: 1.9, z: 0.45 },
+};
+
+// 생활 수치(체력·졸림·배고픔, 결정 41번, 2026-12-16에 만듦. 계산은 src/life/stats.js).
+// 값은 0~1이고, 실제 시간으로 흘러요. 벌은 없어서 끝에서 멈추고 걸음이 조금 느려지기만 해요.
+export const LIFE = {
+  start: { energy: 1, sleepy: 0.15, hunger: 0.3 },
+  awakeHours: 16, // 깨어 있으면 이만큼에 졸림이 가득 차요
+  sleepHours: 7, // 침대에서 자면 이만큼에 다 풀려요(짧으면 낮잠)
+  hungerHours: 6, // 이만큼에 「많이 배고픔」까지 가요
+  hungerSleepFactor: 0.4, // 자는 동안 배고픔이 느는 빠르기(깨어 있을 때의 몇 배)
+  // 체력: 줄어드는 데 걸리는 시간(분)과 차는 데 걸리는 시간(분)
+  energy: { walkMin: 180, runMin: 12, sprintMin: 6, standMin: 40, sitMin: 20, lieMin: 12, awayMin: 20 },
+  runAgain: 0.15, // 체력이 바닥난 뒤 이만큼 차야 다시 달려요
+  slow: 0.88, // 많이 배고프거나 몹시 졸리거나 숨이 찰 때 걸음 빠르기
+  fullBelow: 0.08, // 배고픔이 이보다 낮으면 배가 불러서 더 못 먹어요
+  food: { fridge: 0.35, rice: 0.5 }, // 한 번 먹으면 배고픔이 줄어드는 양
+  awayMin: 5, // 화면이 이보다 짧게(초) 가려진 것은 비운 것으로 안 쳐요
+  awayMaxHours: 72, // 이보다 오래 비운 것은 여기까지만 셈해요
+  saveEvery: 10, // 저장 간격(초)
 };
 
 // 안전 용품(2026-12-16, 3단계 5번, src/furniture/safety.js).
@@ -384,6 +423,12 @@ export const SAFETY = {
 export const CLIMATE = {
   boiler: { x: 1.66, y: 1.46, w: 0.12, h: 0.12, depth: 0.022, setC: 22 },
   ac: { x0: 2.3, x1: 3.15, y0: 1.98, y1: 2.28, wall: 3.8, depth: 0.21, flapDeg: 55 },
+  // 방 온도(2026-12-16, 점검 문제 6. 계산은 src/life/roomTemp.js): 처음 온도, 가만두면 바깥보다 높게 머무는 만큼(°C),
+  // 창을 닫았을 때 바깥에 가까워지는 데 걸리는 시간(시간), 창 하나를 열었을 때(분), 난방·냉방이 한 시간에 바꾸는 온도,
+  // 에어컨 맞춤 온도, 한 번에 셈하는 시간(초), 말로 나누는 온도(추움 < cold < 쌀쌀함 < cool ≤ 알맞음 ≤ warm < 따뜻함 ≤ hot < 더움),
+  // 자리를 비운 동안 셈하는 가장 긴 시간(시간), 기기에 적어 두는 간격(초)
+  room: { start: 18, gain: 6, leakHours: 8, openMinutes: 25, heatPerHour: 5, coolPerHour: 8, acSet: 24, stepSec: 60,
+    cold: 14, cool: 18, warm: 26, hot: 29, awayMaxHours: 72, saveEvery: 10 },
 };
 
 export const SWITCHES = [
@@ -443,6 +488,9 @@ export const PLAYER = {
   walkSpeed: 1.15,
   runSpeed: 2.2,
   crouchSpeed: 0.6,
+  // 바닥에 책상다리로 앉았을 때 눈높이(발바닥 높이에서, 2026-12-16 사용자 요청 「어디서든 바닥에 앉기」).
+  // 몸 모형(src/character/poses.js의 sitFloor)으로 잰 값이에요: 엉덩이가 바닥에 닿을 때 눈이 0.81 m.
+  floorSitEye: 0.81,
   // 손이 닿는 거리(미터). 서 있는 자리에서 누르려는 곳까지 바닥을 따라 잰 거리예요.
   // 사용자가 정함(2026-12-03): 실제처럼 가까이 가야 스위치와 문을 쓸 수 있어요. 2026-12-13에 0.9에서 0.7로 줄였어요.
   reach: 0.7,
@@ -540,6 +588,7 @@ export const BUILDING = {
     bounce: 1.2, // 창으로 든 햇빛이 한 번 되비쳐 방을 채우는 정도
     door: { jamb: 0.045, thickness: 0.045, openDeg: 92 }, // 현관문(철문, 집 안쪽으로 열려요)
     lamp: { size: 0.5, color: [2.2, 2.05, 1.8], radius: 9 }, // 천장 등(네모난 판 등): 한 변, 빛깔·세기, 닿는 거리
+    sensor: { darkBelowDeg: 4, offAfter: 8 }, // 센서등: 해 높이가 이보다 낮을 때 들어가면 켜지고, 나간 뒤 이 초가 지나면 꺼져요
   },
   // 화장실(2026-12-16, 사용자가 고름·「모든 층에 화장실은 넣으세요」): 침대 방 서쪽 벽 바깥 남쪽 구석에 1~3층 같은 자리로 쌓아요.
   // inner는 2·3층 안쪽(동쪽 면은 침대 방 서쪽 벽 바깥면에 덧댄 lining 안쪽). 1층은 처마 밑을 채워 1층 유리벽 자리까지 넓고,

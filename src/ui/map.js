@@ -209,6 +209,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
   const doc = document;
   const feats = mapFeatures(O, site, model.shift);
   const F = O.ferry;
+  const walkRadius = O.walkRadius ?? 0; // 걸어서 갈 수 있는 범위(m, 건물에서)
   // 흙길(OUTSIDE.lanes): 가운데 선을 4 m쯤마다 솎아서 그려요(지도에서는 그만큼이면 충분해요).
   const laneLines = lanes.map((l) => {
     const pts = [];
@@ -247,7 +248,7 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     <div class="room-map-panel" role="dialog" aria-label="지도">
       <div class="room-map-head"><div class="room-map-tabs"></div><button type="button" class="room-map-close">닫기</button></div>
       <div class="room-map-frame"><canvas></canvas><div class="room-map-wait">지도를 그리는 중이에요…</div></div>
-      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 두 손가락으로 확대·축소하고 끌어서 옮겨요 · 물길 자료 © OpenStreetMap 기여자</div>
+      <div class="room-map-foot">위가 북쪽이에요 · 빨간 화살표가 나예요 · 주황 점선 안(건물에서 ${walkRadius} m)의 뭍이 걸어서 갈 수 있는 곳이에요(배는 한강 어디든) · 두 손가락으로 확대·축소하고 끌어서 옮겨요 · 물길 자료 © OpenStreetMap 기여자</div>
     </div>`;
   mount.appendChild(overlay);
   const panel = overlay.querySelector('.room-map-panel');
@@ -450,6 +451,27 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       g.fillStyle = 'rgb(160,118,78)';
       g.fillRect(X(F.x - w / 2), Y(F.root), Math.max(1.5 * u, w * pxm), Math.max(1.5 * u, F.length * pxm));
     }
+    // 걸어서 갈 수 있는 범위(2026-12-16, 사용자 요청 「지도에 접근 가능 거리 표시」): 건물에서 walkRadius(m)까지의 뭍이에요.
+    // 점선 테두리를 그리고, 테두리 밖은 살짝 어둡게 덮어요. 지도가 너무 넓어 테두리가 점처럼 작아지면 그리지 않아요.
+    const walkPx = walkRadius * pxm;
+    if (walkRadius > 0 && walkPx > 5 * u) {
+      g.save();
+      g.beginPath();
+      g.rect(0, 0, S, S);
+      g.arc(X(0), Y(0), walkPx, 0, Math.PI * 2, true);
+      g.fillStyle = 'rgba(20, 24, 30, 0.13)';
+      g.fill('evenodd');
+      g.setLineDash([7 * u, 5 * u]);
+      g.lineWidth = 3.4 * u;
+      g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      g.beginPath();
+      g.arc(X(0), Y(0), walkPx, 0, Math.PI * 2);
+      g.stroke();
+      g.lineWidth = 1.8 * u;
+      g.strokeStyle = '#c8501e';
+      g.stroke();
+      g.restore();
+    }
     // 건물(거주지): 작으면 점으로
     const bw = footprint ? (Math.max(...footprint.map((p) => p[0])) - Math.min(...footprint.map((p) => p[0]))) * pxm : 0;
     if (footprint && bw > 8 * u) {
@@ -560,6 +582,15 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
     const topZ = stairwell ? stairwell.z0 : footprint ? Math.min(...footprint.map((q) => q[1])) : 2;
     const homeY = bw > 8 * u ? Y(topZ) - 11 * u : Y(2) - 15 * u;
     if (inView([0.5, 2])) label('거주지', X(0.5), homeY, { size: 13, weight: 700, color: '#222' });
+    // 걷는 범위 이름표: 테두리의 북쪽 끝(화면 밖이면 남쪽 끝) 바로 안쪽에 적어요.
+    if (walkRadius > 0 && walkPx > 60 * u) {
+      const text = `걸어서 갈 수 있는 곳 · ${walkRadius} m`;
+      const ok = label(text, X(0), Y(-walkRadius) + 12 * u, { size: 12, weight: 700, color: '#a23c10' });
+      if (!ok) label(text, X(0), Y(walkRadius) - 12 * u, { size: 12, weight: 700, color: '#a23c10' });
+    } else if (walkRadius > 0 && walkPx > 10 * u) {
+      // 테두리가 작게 보일 때는 테두리 바로 아래(남쪽)에 거리만 짧게 적어요.
+      label(`걸어서 ${walkRadius} m`, X(0), Y(walkRadius) + 11 * u, { size: 11, weight: 700, color: '#a23c10' });
+    }
     for (const pl of places) {
       if (!inView(pl.center)) continue;
       if (pl.kind === 'flag') {

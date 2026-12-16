@@ -50,7 +50,8 @@ function errorPage(error) {
  * @param {{port?: number, host?: string, rebuild?: boolean, quiet?: boolean}} options
  *   port 0이면 빈 포트를 골라요. rebuild가 false면 dist에 있는 파일을 그대로 보여 줘요.
  */
-export async function startServer({ port = 5173, host = '127.0.0.1', rebuild = true, quiet = false } = {}) {
+export async function startServer({ port = 5173, host = '127.0.0.1', rebuild = true, quiet = false, dir = process.env.ROOM_DIST || DIST } = {}) {
+  // dir: 보여 줄 폴더. 긴 시험을 돌리는 동안 dist를 다시 묶어도 시험이 흔들리지 않게, 베껴 둔 폴더를 ROOM_DIST로 줄 수 있어요.
   let ctx = null;
   let builtAt = 0;
   let building = null;
@@ -94,8 +95,8 @@ export async function startServer({ port = 5173, host = '127.0.0.1', rebuild = t
         res.end(errorPage(lastError));
         return;
       }
-      const file = normalize(join(DIST, path));
-      if (file !== DIST && !file.startsWith(DIST + sep)) {
+      const file = normalize(join(dir, path));
+      if (file !== dir && !file.startsWith(dir + sep)) {
         res.writeHead(403).end();
         return;
       }
