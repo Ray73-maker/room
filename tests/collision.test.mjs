@@ -91,8 +91,9 @@ test('시작 자리는 비어 있고, 막힌 자리에서 출발해도 첫걸음
 test('책상 방의 네 벽으로 걸어가면 벽 앞에서 멈춰요', () => {
   const col = createCollision(layout);
   for (const dt of [1 / 60, 1 / 20, 0.25]) {
+    // 북쪽 벽 앞(x 1.9~3.3)에는 주방이 있어서 그 앞면에서 멈춰요(2026-12-16).
     const north = walk(col, { x: 2.6, z: 1.5 }, [0, -1], 4, dt);
-    assert.ok(close(north.z, D.z0 + R), `북쪽 벽 dt=${dt}: z=${north.z}`);
+    assert.ok(close(north.z, FURNITURE.kitchen.z1 + R), `북쪽 주방 앞 dt=${dt}: z=${north.z}`);
     assert.ok(close(north.x, 2.6));
 
     const east = walk(col, { x: 3.0, z: 1.0 }, [1, 0], 4, dt);
@@ -112,8 +113,11 @@ test('침대 방의 네 벽으로 걸어가면 벽이나 그 앞 가구에서 �
     const west = walk(col, { x: -1.6, z: 3.0 }, [-1, 0], 4, dt);
     assert.ok(close(west.x, B.x0 + R), `서쪽 벽 dt=${dt}: x=${west.x}`);
 
-    const south = walk(col, { x: -1.6, z: 3.0 }, [0, 1], 4, dt);
+    // 남쪽 벽 가운데(x −1.68~−1.16)에는 빨래 건조대가 서 있어서 그 서쪽에서 재요(2026-12-16).
+    const south = walk(col, { x: -2.3, z: 3.0 }, [0, 1], 4, dt);
     assert.ok(close(south.z, B.z1 - R), `남쪽 벽 dt=${dt}: z=${south.z}`);
+    const rack = walk(col, { x: -1.4, z: 3.0 }, [0, 1], 4, dt);
+    assert.ok(close(rack.z, FURNITURE.dryingRack.z0 - R), `건조대 dt=${dt}: z=${rack.z}`);
 
     // 남쪽으로 더 나온 부분의 동쪽 벽
     const east = walk(col, { x: -1.6, z: 4.35 }, [1, 0], 4, dt);
@@ -238,13 +242,13 @@ test('가구는 지나갈 수 없어요', () => {
 
 test('벽에 비스듬히 걸어가면 벽을 따라 미끄러지고, 벽과 나란한 움직임은 그대로예요', () => {
   const col = createCollision(layout);
-  // 북동쪽으로 45° 걸어요. 북쪽 벽에 닿은 뒤에는 동쪽 성분만 남아요.
+  // 북동쪽으로 45° 걸어요. 주방 앞면(북쪽 벽 앞)에 닿은 뒤에는 동쪽 성분만 남아요.
   for (const dt of [1 / 120, 1 / 60, 1 / 24]) {
-    const start = { x: 1.8, z: D.z0 + R };
+    const start = { x: 2.0, z: FURNITURE.kitchen.z1 + R };
     const seconds = 1;
     const p = walk(col, start, [1, -1], seconds, dt);
     const frames = Math.ceil((seconds - 1e-9) / dt);
-    assert.ok(close(p.z, D.z0 + R), `벽에 붙어 있어요 dt=${dt}`);
+    assert.ok(close(p.z, FURNITURE.kitchen.z1 + R), `주방에 붙어 있어요 dt=${dt}`);
     assert.ok(close(p.x - start.x, SPEED * Math.SQRT1_2 * dt * frames, 1e-6), `dt=${dt}: 이동 ${p.x - start.x}`);
   }
 
@@ -262,8 +266,8 @@ test('벽에 비스듬히 걸어가면 벽을 따라 미끄러지고, 벽과 나
 test('구석에 갇히거나 튕겨 나오지 않아요', () => {
   const col = createCollision(layout);
   const corners = [
-    { name: '책상 방 북동', from: { x: 3.0, z: 0.9 }, dir: [1, -1], at: { x: D.x1 - R, z: D.z0 + R } },
-    { name: '책상 방 북서', from: { x: 0.9, z: 1.2 }, dir: [-1, -1.7], at: { x: D.x0 + R, z: D.z0 + R } },
+    { name: '냉장고와 동쪽 벽', from: { x: 3.0, z: 1.1 }, dir: [1, -1], at: { x: D.x1 - R, z: FURNITURE.fridge.z1 + R } },
+    { name: '신발장과 북쪽 벽', from: { x: 0.9, z: 1.2 }, dir: [-1, -1.7], at: { x: FURNITURE.shoeCabinet.x1 + R, z: D.z0 + R } },
     { name: '책상과 동쪽 벽', from: { x: 3.0, z: 1.5 }, dir: [1.4, 1], at: { x: D.x1 - R, z: FURNITURE.desk.z0 - R } },
     { name: '침대 방 남서', from: { x: -2.2, z: 4.0 }, dir: [-1.3, 1], at: { x: B.x0 + R, z: B.z1 - R } },
     { name: '침대 방 남동', from: { x: -0.9, z: 4.2 }, dir: [1, 1], at: { x: B.x1 - R, z: B.z1 - R } },

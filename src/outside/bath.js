@@ -4,7 +4,7 @@
 // 수건걸이, 환풍기, 천장 등과 문 옆 스위치, 서쪽 벽 높은 곳의 작은 불투명 창. 바깥은 건물과 같은 콘크리트예요.
 // 3층 문은 벽 구멍과 방 쪽 문틀을 방 코드(src/world/doors.js, DOORS의 'bath')가 만들고, 문짝과 화장실 쪽은 여기서 만들어요.
 // 배치 값은 src/layout.js의 BUILDING.bath예요.
-import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh } from 'three';
+import { BoxGeometry, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
 import { buildingLines } from './units.js';
 
@@ -191,8 +191,17 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     };
     casings(k, x1 - ct, x1);
     if (sideMat) casings(ks, F.sideX, F.sideX + ct);
-    // 문턱(돌): 문 자리 바닥 전체
-    k.box(x1 - 0.012, F.sideX, fy - 0.02, F.y + BB.threshold, F.a0 + j, F.a1 - j, look(MAT.floor, STONE, true));
+    // 문턱(돌): 문 자리 바닥 전체. 방·빈 집 쪽 절반은 그쪽 빛을 받는 재질로 그려요(화장실 불이 꺼져 있어도 검게 보이지 않게).
+    const stone = look(MAT.floor, STONE, true);
+    k.box(x1 - 0.012, xm, fy - 0.02, F.y + BB.threshold, F.a0 + j, F.a1 - j, stone);
+    if (sideMat) ks.box(xm, F.sideX, fy - 0.02, F.y + BB.threshold, F.a0 + j, F.a1 - j, stone);
+    else {
+      const sill = new Mesh(new BoxGeometry(F.sideX - xm, BB.threshold + 0.02, F.a1 - F.a0 - 2 * j), new MeshStandardMaterial({ color: STONE, roughness: 0.5 }));
+      sill.position.set((xm + F.sideX) / 2, F.y + (BB.threshold - 0.02) / 2, (F.a0 + F.a1) / 2);
+      sill.receiveShadow = true;
+      sill.userData.static = true;
+      node.add(sill);
+    }
 
     // ── 걸레받이 대신 바닥 타일과 벽 타일이 만나요. 천장 등(작은 네모 판)
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2 + 0.2, S = BB.lamp.size / 2;

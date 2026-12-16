@@ -46,6 +46,11 @@ const DEFINITIONS = {
 
   // 가구
   furnitureWhite: { color: 0xf0efeb, roughness: 0.5 },
+  // 주방(2026-12-16): 상판, 스테인리스 개수대, 가전(냉장고·전자레인지)의 은회색, 뒷벽 타일
+  counterTop: { color: 0xdedcd7, roughness: 0.32 },
+  steel: { color: 0xb8bbbd, roughness: 0.28, metalness: 1 },
+  appliance: { color: 0xd4d5d6, roughness: 0.34, metalness: 0.35 },
+  backsplash: { color: 0xf3f2ee, roughness: 0.18 },
   // 거울 틀: 흰 벽에 묻히지 않게 조금 짙은 연회색이에요(사용자가 고름, 2026-12-13).
   mirrorFrame: { color: 0xb4b2ad, roughness: 0.45 },
   mattress: { color: 0xe9e6de, roughness: 0.95 },

@@ -13,6 +13,10 @@ import * as mirror from './furniture/mirror.js';
 import * as self from './character/self.js';
 import * as books from './furniture/books.js';
 import * as laptop from './furniture/laptop.js';
+import * as kitchen from './furniture/kitchen.js';
+import * as climate from './furniture/climate.js';
+import * as household from './furniture/household.js';
+import * as safety from './furniture/safety.js';
 import * as outside from './outside/index.js';
 
-export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp, mirror, books, laptop, outside, self];
+export const PARTS = [windows, doors, fixtures, desk, chair, wardrobe, bookshelf, bed, deskLamp, mirror, books, laptop, kitchen, climate, household, safety, outside, self];

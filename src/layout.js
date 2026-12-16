@@ -225,6 +225,27 @@ export const FURNITURE = {
     x0: D.x1 - 1.9, x1: D.x1, z0: D.z1 - 0.86 - 0.6, z1: D.z1 - 0.86,
     h: 0.73,
   },
+  // 주방(2026-12-16, 3단계 2번): 책상 방 북쪽 벽, 현관문 동쪽. 스위치(x 1.66) 앞을 비우고 x 1.9부터 동쪽 벽까지예요.
+  // 서쪽부터 세탁기(아래)와 인덕션(위), 개수대, 밥솥 자리, 동쪽 끝 냉장고와 그 위 전자레인지. 위 수납장은 냉장고 서쪽까지.
+  kitchen: {
+    name: '주방', room: 'desk',
+    x0: 1.9, x1: D.x1 - 0.6, z0: 0, z1: 0.62,
+    h: 0.86, // 상판 윗면
+    washer: [1.9, 2.5], sink: [2.58, 3.02], // 세탁기·개수대 자리(x)
+    upper: { y0: 1.45, y1: 2.2, depth: 0.33 },
+  },
+  fridge: {
+    name: '냉장고', room: 'desk',
+    x0: D.x1 - 0.6, x1: D.x1, z0: 0, z1: 0.66,
+    h: 1.98, // 냉장고(1.7 m) 위에 전자레인지까지
+    body: 1.7,
+  },
+  // 생활용품(2026-12-16, 3단계 4번, src/furniture/household.js). 부딪히는 것만 여기 두고 나머지는 HOUSEHOLD예요.
+  // 신발장은 현관문 서쪽(문틀 문선 x 0.51까지 비우고 소화기 자리도 남겨요), 쓰레기통은 주방 서쪽 끝(스위치 아래),
+  // 빨래 건조대는 침대 방 남쪽 벽에 접어 세워요(콘센트 x −1.74의 동쪽, 두 구석에서 걸어 나올 자리는 비워요).
+  shoeCabinet: { name: '신발장', room: 'desk', x0: 0, x1: 0.34, z0: 0, z1: 0.32, h: 1.05 },
+  bin: { name: '쓰레기통', room: 'desk', x0: 1.63, x1: 1.87, z0: 0.02, z1: 0.26, h: 0.42 },
+  dryingRack: { name: '빨래 건조대', room: 'bed', x0: -1.68, x1: -1.16, z0: 4.62, z1: 4.8, h: 1.15 },
   chair: {
     name: '바퀴 달린 책상 의자', room: 'desk',
     // 책상과 남쪽 벽 사이. 책상(북쪽)을 보고 앉는 자리예요.
@@ -341,6 +362,30 @@ export const LIGHTS = [
 ];
 
 /** 벽 스위치. 높이는 바닥에서 스위치 가운데까지. face는 스위치가 바라보는 방향이에요. */
+// 생활용품 가운데 부딪히지 않는 것들(src/furniture/household.js).
+// entry: 현관문 안쪽 신발 벗는 돌판(문이 열리며 쓸고 지나가는 자리 0.9 m를 덮어요). shoes: [x, z, 돌린 각]. powerStrip: 책상 아래.
+export const HOUSEHOLD = {
+  entry: { x0: 0, x1: 1.62, z0: 0, z1: 0.95, y: 0.008 },
+  shoes: [[0.85, 0.55, 0.12], [1.0, 0.57, -0.08]],
+  powerStrip: { x0: 3.3, x1: 3.62, z0: 2.8, z1: 2.88, wallX: 3.9, plugZ: 3.35, plugY: 0.3 },
+  router: { x: -0.42, y: 1.9, z: 0.45 },
+};
+
+// 안전 용품(2026-12-16, 3단계 5번, src/furniture/safety.js).
+// 화재 감지기는 방마다 천장(천장 등을 피한 자리), 소화기는 현관 옆 신발장과 문 사이 구석 바닥, 구급함은 책장 위(방 쪽 −x를 봐요).
+export const SAFETY = {
+  detectors: [{ room: 'desk', x: 2.9, z: 1.3 }, { room: 'bed', x: -2.1, z: 3.6 }],
+  extinguisher: { x: 0.43, z: 0.09, r: 0.06, h: 0.5 },
+  firstAid: { x: -0.4, y: 1.9, z: 1.1, w: 0.28, d: 0.2, h: 0.17, face: -1 },
+};
+
+// 난방과 냉방(2026-12-16, 3단계 3번, src/furniture/climate.js).
+// 보일러 조절기는 책상 방 불 스위치(x 1.66, 높이 1.2) 바로 위, 벽걸이 에어컨은 책상 방 남쪽 벽의 창 동쪽 위예요.
+export const CLIMATE = {
+  boiler: { x: 1.66, y: 1.46, w: 0.12, h: 0.12, depth: 0.022, setC: 22 },
+  ac: { x0: 2.3, x1: 3.15, y0: 1.98, y1: 2.28, wall: 3.8, depth: 0.21, flapDeg: 55 },
+};
+
 export const SWITCHES = [
   { id: 'sw-desk', light: 'desk-ceiling', room: 'desk', x: 1.66, y: 1.2, z: 0, face: [0, 0, 1] },
   { id: 'sw-bed', light: 'bed-ceiling', room: 'bed', x: B.x1, y: 1.2, z: 2.705, face: [-1, 0, 0] },

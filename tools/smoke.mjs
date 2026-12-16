@@ -272,7 +272,9 @@ try {
       // 3층 방의 책상이 있는 자리를 지나 동쪽 벽까지 걸어가요(벽은 뚫지 못해요).
       await setPose(page, { x: 1.6, z: 2.6, yaw: -Math.PI / 2, pitch: 0, feet: y });
       await page.keyboard.down('KeyW');
-      await page.waitForTimeout(4000);
+      // 화면이 느린 기기에서도 벽까지 닿도록 시간 대신 자리로 기다려요(2026-12-16).
+      await until(page, () => window.__room.player.getPose().x > 3.6, null, 30000);
+      await page.waitForTimeout(600);
       await page.keyboard.up('KeyW');
       const pe = await pose(page);
       check(`${name} 빈 집: 위층 가구에 막히지 않고 벽에서 멈춤`, pe.x > 3.3 && pe.x < 3.8 && Math.abs((await feetNow()) - y) < 0.05, `x=${pe.x.toFixed(2)} feet=${(await feetNow()).toFixed(2)}`);
@@ -299,6 +301,22 @@ try {
       check(`${name} 화장실 스위치로 불을 켬`, lit && level);
     }
   } else check('화장실이 있음', false);
+  // ── 주방·난방과 냉방(2026-12-16): 주방 앞에서 멈추고, 보일러 조절기와 에어컨을 눌러 켜요.
+  await setPose(page, { x: 2.6, z: 1.6, yaw: 0, pitch: -0.2, feet: 0 });
+  await frames(page, 4);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(2500);
+  await page.keyboard.up('KeyW');
+  const atKitchen = await pose(page);
+  check('주방 앞에서 멈춤', Math.abs(atKitchen.z - 0.84) < 0.03, `z=${atKitchen.z.toFixed(2)}`);
+  await setPose(page, { x: 1.66, z: 0.5, yaw: 0, pitch: -0.285 });
+  await frames(page, 4);
+  await page.keyboard.press('KeyE');
+  check('보일러 조절기로 난방을 켬', await until(page, () => window.__room.state.get('climate.boiler.on') === true, null, 5000));
+  await setPose(page, { x: 2.5, z: 3.2, yaw: Math.PI, pitch: 0.94 });
+  await frames(page, 4);
+  await page.keyboard.press('KeyE');
+  check('에어컨을 켬', await until(page, () => window.__room.state.get('climate.ac.on') === true, null, 5000));
   // ── 집 앞 강변길과 가로등(2026-12-16): 길 두 갈래와 약 9 m마다 선 낮은 길등. 기둥에는 부딪혀요.
   const laneInfo = await page.evaluate(() => {
     const c = window.__room, L = c.lanes;
