@@ -368,8 +368,8 @@ void main() {
     }
     float mottle = 0.92 + 0.1 * vnoise(uv * 0.3) + 0.06 * vnoise(uv * 2.1);
     col = base * seam * tone * streak * mottle * light;
-    if (uTower.w > 0.0) {
-      // 밤: 밑동에서 올려 비추는 따뜻한 조명과 꼭대기 불빛이 돌에 번져요.
+    if (uTower.w > 0.0 && !inside) {
+      // 밤: 밑동에서 올려 비추는 따뜻한 조명과 꼭대기 불빛이 돌에 번져요(탑 안은 횃불만 받아요).
       float h = clamp((vWorld.y - uTower.y) / uTower.w, 0.0, 1.0);
       float flood = uLampOn * (0.5 * exp(-h * 2.4) + 0.2 + 0.9 * smoothstep(0.8, 0.95, h));
       col += base * seam * mottle * vec3(1.0, 0.72, 0.44) * flood * (horiz ? 0.035 : 0.07);

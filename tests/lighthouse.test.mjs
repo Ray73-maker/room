@@ -92,3 +92,73 @@ test('섬 좌표와 장면 좌표를 오가도 같은 자리예요', () => {
   const [qx, qz] = plan.quay.end;
   assert.ok(Math.hypot(qx, qz) < Math.hypot(site.x, site.z));
 });
+
+// ── 탑 안(2026-12-17, 사용자: 「탑 위까지 올라가기」): 문간에서 비탈길을 올라 첫째 단 꼭대기의 전망 마당까지
+const IN = T.inside;
+const ground = (u, v, below) => Math.max(plan.insideAt(u, v, below), plan.heightAt(u, v));
+
+test('탑 안 비탈길의 치수가 맞아요', () => {
+  assert.ok(IN.core < IN.wall && IN.wall < T.tier1.half1, '바깥벽 안쪽 면이 탑 밖으로 나가면 안 돼요');
+  assert.ok(IN.core >= T.tier2.r0 + 0.5, '팔각 둘째 단은 가운데 돌기둥 위에 앉아요');
+  assert.ok(IN.wall - IN.core >= 2.4, '비탈길이 너무 좁아요');
+  const rise = (plan.y.tier1 - plan.y.terrace) / IN.runs, slope = rise / (2 * IN.core);
+  assert.ok(slope > 0.15 && slope < 0.4, `기울기 ${slope.toFixed(3)}`);
+  // 같은 변의 위아래 비탈 사이에 사람이 지나갈 높이가 있어요.
+  assert.ok(4 * rise - IN.slab > 2.4);
+  // 마지막 비탈이 지붕 판 밑을 지날 때 머리가 닿지 않게, 구멍이 충분히 일찍 시작돼요.
+  const last = plan.levels.find((s) => s.name === `run${IN.runs}`);
+  const c = (IN.core + IN.wall) / 2;
+  assert.ok(last.h(-c, IN.slot) + 2.0 <= plan.y.tier1 - 0.4, '구멍이 시작되는 곳의 머리 위 높이');
+  assert.equal(plan.levels.length, IN.runs + 3); // 문간, 들머리 방, 비탈들, 전망 마당
+});
+
+test('기단 위에서 문으로 들어가 비탈길을 걸어 전망 마당까지 올라가요', () => {
+  const c = (IN.core + IN.wall) / 2;
+  let u = 0, v = T.podium.half - 2, feet = plan.y.terrace, length = 0;
+  const go = (tu, tv) => {
+    const n = Math.ceil(Math.hypot(tu - u, tv - v) / 0.08), du = (tu - u) / n, dv = (tv - v) / n;
+    for (let i = 0; i < n; i++) {
+      u += du; v += dv; length += Math.hypot(du, dv);
+      const g = ground(u, v, feet + 0.06); // 한 걸음에 6 cm까지만 올라요(걷기와 같은 규칙)
+      assert.ok(Number.isFinite(g), `(${u.toFixed(2)}, ${v.toFixed(2)})에서 발밑이 끊김(발 ${feet.toFixed(2)})`);
+      assert.ok(g >= feet - 0.25, `(${u.toFixed(2)}, ${v.toFixed(2)})에서 ${feet.toFixed(2)} → ${g.toFixed(2)}로 떨어짐`);
+      feet = g;
+    }
+  };
+  go(0, c); // 문간을 지나 들머리 방으로
+  assert.equal(feet, plan.y.terrace);
+  go(c, c); // 들머리 방의 +u 끝(비탈이 시작되는 모서리)
+  const corners = [[c, -c], [-c, -c], [-c, c], [c, c]];
+  for (let k = 1; k <= IN.runs; k++) {
+    go(...corners[(k - 1) % 4]);
+    const want = plan.y.terrace + (k * (plan.y.tier1 - plan.y.terrace)) / IN.runs;
+    assert.ok(Math.abs(feet - want) < 1e-6, `비탈 ${k}의 끝 높이 ${feet.toFixed(3)} (기대 ${want.toFixed(3)})`);
+  }
+  assert.ok(Math.abs(feet - plan.y.tier1) < 1e-9);
+  assert.ok(length > 200 && length < 320, `길이 ${length.toFixed(0)} m`);
+  // 전망 마당을 한 바퀴 돌아요(팔각 단과 난간벽 사이).
+  const r = T.tier1.half1 - 0.6;
+  for (const [tu, tv] of [[-r, r], [r - 1.2, r], [r, r - 1.2], [r, -r + 1.2], [r - 1.2, -r], [-r + 1.2, -r], [-r, -r + 1.2]]) go(tu, tv);
+  assert.equal(feet, plan.y.tier1);
+});
+
+test('탑 안에서는 길 밖으로 나가지 못하고, 전망 마당에서 떨어지지 않아요', () => {
+  const c = (IN.core + IN.wall) / 2, top = plan.y.tier1, at = (u, v, feet) => ground(u, v, feet + 0.06);
+  assert.equal(at(0, 0, plan.y.terrace), -Infinity); // 가운데 돌기둥
+  assert.equal(at(IN.core - 0.1, c, plan.y.terrace), plan.y.terrace); // 들머리 방 안쪽(돌기둥 옆)... 방은 +v 변 전체
+  assert.equal(at(IN.wall - 0.1, c, plan.y.terrace), -Infinity); // 바깥벽에 바짝
+  assert.equal(at(IN.door.half + 0.5, T.tier1.half0 - 1, plan.y.terrace), -Infinity); // 문간 옆의 벽 속
+  assert.equal(at(-c, 0, plan.y.terrace), -Infinity); // 들머리 방 너머(비탈 밑의 빈 곳)는 막혀 있어요
+  // 비탈 위에 서 있을 때, 같은 자리 위층의 비탈로 솟아오르지 않아요.
+  const r1 = plan.levels.find((s) => s.name === 'run1'), r5 = plan.levels.find((s) => s.name === 'run5');
+  assert.ok(r5.h(c, 0) - r1.h(c, 0) > 20);
+  assert.equal(at(c, 0, r1.h(c, 0)), r1.h(c, 0));
+  assert.equal(at(c, 0, r5.h(c, 0)), r5.h(c, 0));
+  // 전망 마당: 팔각 단 속, 난간벽 너머, 비탈길 구멍으로는 못 가요.
+  assert.equal(at(0, T.tier2.r0 - 1, top), -Infinity);
+  assert.equal(at(T.tier1.half1 + 0.5, 0, top), -Infinity);
+  assert.equal(at(T.tier1.half1 - 0.6, 0, top), top);
+  // 구멍 한가운데에는 마당 바닥이 없어요(그 아래의 비탈만 있어요).
+  assert.ok(at(-c, IN.slot + 3, top) < top - 1);
+  assert.equal(plan.levels.find((s) => s.name === 'roof').h(-c, IN.slot + 3), -Infinity);
+});

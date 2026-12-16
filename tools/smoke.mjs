@@ -590,7 +590,7 @@ try {
     const [x, z] = L.plan.toWorld(Q.width / 2 + 1.05, Q.at + Q.length - 4); // 선창 옆에 나란히(이물이 섬 쪽)
     const moved = c.boat.moveTo(x, z, L.plan.yaw, 'home');
     return { intoIsland, intoPlaza, moved, d: Math.hypot(L.site.x, L.site.z), az: ((Math.atan2(L.site.x, -L.site.z) * 180) / Math.PI + 360) % 360,
-      height: L.top - L.water, bank: L.site.bank, quayY: L.water + Q.top, plazaY: L.water + L.plan.y.plaza, terraceY: L.water + L.plan.y.terrace };
+      height: L.top - L.water, bank: L.site.bank, water: L.water, roofY: L.water + L.plan.y.tier1, quayY: L.water + Q.top, plazaY: L.water + L.plan.y.plaza, terraceY: L.water + L.plan.y.terrace };
   });
   if (lh) {
     check('등대가 정남쪽 500 m 강 한가운데에 서 있음(높이 120 m)', Math.abs(lh.d - 500) < 70 && Math.abs(lh.az - 184) < 1 && Math.abs(lh.height - 120) < 0.01 && lh.bank > 250,
@@ -637,6 +637,43 @@ try {
     await frames(page, 4);
     const wall = await walkOn(() => false, 12);
     check('탑 벽 앞에서 멈춤', wall.u > Tl.tier1.half0 && Math.abs(wall.feet - lh.terraceY) < 0.03, `u=${wall.u.toFixed(2)}`);
+    // 탑 안(2026-12-17, 사용자: 「탑 위까지 올라가기」): 큰 문으로 들어가 가운데 돌기둥을 감아 오르는 비탈길로 전망 마당까지 올라가요.
+    const IN = Tl.inside;
+    if (IN) {
+      // 섬 좌표(u, v)에서 발 높이 below(물낯에서) 이하의 디딤면에 서서 (du, dv) 쪽을 봐요(탑 안은 층이 겹쳐요).
+      const inPose = (u, v, below, du, dv) => page.evaluate(([u, v, below, du, dv]) => {
+        const c = window.__room, L = c.lighthouse, P = L.plan, [x, z] = P.toWorld(u, v), [x2, z2] = P.toWorld(u + du, v + dv);
+        c.player.setPose({ x, z, yaw: Math.atan2(-(x2 - x), -(z2 - z)), pitch: 0, feet: L.water + Math.max(P.insideAt(u, v, below), P.heightAt(u, v)) });
+      }, [u, v, below, du, dv]);
+      const mid = (IN.core + IN.wall) / 2, rise = (lh.roofY - lh.terraceY) / IN.runs;
+      await stand(0, Tl.tier1.half0 + 2.5, 0, -1); // 기단 위, 문 앞에서 탑 쪽으로
+      await frames(page, 4);
+      const in1 = await walkOn((q) => q.v < IN.wall - 0.6);
+      check('큰 문으로 탑 안에 걸어 들어감', in1.v < IN.wall - 0.5 && Math.abs(in1.feet - lh.terraceY) < 0.03, `v=${in1.v.toFixed(2)} 발=${in1.feet.toFixed(2)}`);
+      const atCore = await walkOn(() => false, 12);
+      check('탑 안 가운데 돌기둥 앞에서 멈춤', atCore.v > IN.core && atCore.v < IN.core + 0.8 && Math.abs(atCore.feet - lh.terraceY) < 0.03, `v=${atCore.v.toFixed(2)}`);
+      await inPose(mid, IN.core + 0.5, 9, 0, -1); // 비탈이 시작되는 모서리에서
+      await frames(page, 4);
+      const r1 = await walkOn((q) => q.v < IN.core - 3);
+      check('첫 비탈을 걸어 올라감', r1.v < IN.core - 2.9 && r1.feet > lh.terraceY + 0.7 && r1.feet < lh.terraceY + 1.6, `v=${r1.v.toFixed(2)} · 기단 위에서 +${(r1.feet - lh.terraceY).toFixed(2)} m`);
+      await inPose(mid, 0, 33, 0, -1); // 다섯째 비탈의 가운데(첫 비탈의 바로 위층)
+      await frames(page, 4);
+      const f0 = (await local()).feet;
+      const r5 = await walkOn((q) => q.v < -1.5);
+      check('위층 비탈에서도 그 층을 그대로 걸음', Math.abs(f0 - (lh.terraceY + 4.5 * rise)) < 0.05 && r5.feet > f0 + 0.3 && r5.feet < f0 + 0.8, `발 ${f0.toFixed(2)} → ${r5.feet.toFixed(2)}`);
+      await inPose(-mid, IN.core - 2.5, 67.9, 0, 1); // 마지막 비탈의 끝머리
+      await frames(page, 4);
+      const up = await walkOn((q) => q.v > IN.core + 0.8);
+      check('마지막 비탈을 올라 전망 마당(물낯에서 68 m)에 나옴', up.v > IN.core + 0.7 && Math.abs(up.feet - lh.roofY) < 0.03, `v=${up.v.toFixed(2)} 발=${up.feet.toFixed(2)} · 마당 ${lh.roofY.toFixed(2)}`);
+      await inPose(0, Tl.tier1.half1 - 1.6, 68.01, 0, 1); // 전망 마당에서 난간벽 쪽으로
+      await frames(page, 4);
+      const edge2 = await walkOn(() => false, 12);
+      check('전망 마당 난간벽 앞에서 멈춤(떨어지지 않음)', edge2.v < Tl.tier1.half1 + 0.35 && edge2.v > Tl.tier1.half1 - 0.8 && Math.abs(edge2.feet - lh.roofY) < 0.03, `v=${edge2.v.toFixed(2)}`);
+      await inPose(-(Tl.tier1.half1 - 0.3), 4, 68.01, 1, 0); // 난간벽과 비탈길 구멍 사이의 좁은 길에서 구멍 쪽으로
+      await frames(page, 4);
+      const sl = await walkOn(() => false, 8);
+      check('전망 마당의 비탈길 구멍 난간 앞에서 멈춤', sl.u < -IN.wall - IN.rail && Math.abs(sl.feet - lh.roofY) < 0.03, `u=${sl.u.toFixed(2)}`);
+    }
     const reb = await page.evaluate(() => { const c = window.__room; return c.boat.board('home') && c.boat.state().riding; });
     check('등대 선창의 배에 다시 탐', !!reb);
   } else check('등대가 있음', false);

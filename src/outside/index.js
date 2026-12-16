@@ -236,7 +236,7 @@ export function create(ctx) {
       if (!ferry?.zoneAt(x, z) || ferry.onFarPier(x, z)) return false;
       return (read(x, z)?.depth ?? -1) >= 0;
     },
-    surfaces: [...(stairwell?.surfaces ?? []), ...(ferry?.surfaces ?? [])],
+    surfaces: [...(stairwell?.surfaces ?? []), ...(ferry?.surfaces ?? []), ...(lighthouse?.surfaces ?? [])],
     solids: [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])],
   };
   ctx.collision?.setOutside?.(footing);
@@ -369,7 +369,7 @@ export function create(ctx) {
       u.uLampPos.value[ROAM + i].set(l.x, l.y, l.z, l.radius);
       u.uLampCol.value[ROAM + i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
     });
-    (stairwell?.windows ?? []).slice(0, FACADE_WINDOWS).forEach((w, i) => {
+    [...(stairwell?.windows ?? []), ...(lighthouse?.windows ?? [])].slice(0, FACADE_WINDOWS).forEach((w, i) => {
       u.uWinPos.value[i].set(w.x, w.y, w.z, w.area);
       u.uWinNrm.value[i].set(w.normal[0], w.normal[1], w.normal[2], w.open);
     });
@@ -421,18 +421,18 @@ export function create(ctx) {
     veranda?.update(dt);
     lighthouse?.update(dt);
     ferry?.update(dt);
-    if (ferry || veranda) {
+    if (ferry || veranda || lighthouse) {
       // 잔교 끝 등과 뱃머리 횃불, 베란다 유리문으로 새는 방 불빛 가운데 보는 사람에게 가까운 것부터 ROAM개만 빛을 비춰요
       // (횃불은 배를 따라 움직이고 일렁여요. 베란다 불빛은 그 방의 등이 켜져 있을 때만 있어요).
       const u = shading.facade.uniforms, c = ctx.camera.position;
       const all = [...(ferry?.lamps() ?? []), ...(veranda?.lamps.filter((l) => l.color[0] + l.color[1] + l.color[2] > 1e-3) ?? []), ...(lighthouse?.lamps ?? [])];
-      for (const l of all) l.d2 = (l.x - c.x) ** 2 + (l.z - c.z) ** 2;
+      for (const l of all) l.d2 = (l.x - c.x) ** 2 + (l.z - c.z) ** 2 + (l.inside ? (l.y - c.y) ** 2 : 0); // 탑 안 횃불은 층이 겹쳐서 높이까지 따져요
       all.sort((a, b) => a.d2 - b.d2);
       for (let i = 0; i < ROAM; i++) {
         const l = all[i];
         if (l && l.d2 < 250 * 250) {
           u.uLampPos.value[i].set(l.x, l.y, l.z, l.radius);
-          u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], 0);
+          u.uLampCol.value[i].set(l.color[0], l.color[1], l.color[2], l.inside ? 1 : 0);
         } else u.uLampCol.value[i].set(0, 0, 0, 0);
       }
     }

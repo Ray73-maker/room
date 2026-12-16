@@ -5,7 +5,7 @@
 // 밤에는 꼭대기의 불이 켜지고 두 갈래 빛이 천천히 돌아요. 숫자는 src/layout.js의 OUTSIDE.lighthouse에 있어요.
 // 모두 코드로 만든 모양이에요(내려받은 모형·그림 없음).
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh,
+  AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh,
   MeshBasicMaterial, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
@@ -136,8 +136,53 @@ export function lighthousePlan(O, site) {
     if (Math.abs(u) <= Q.width / 2 + 0.25 && v >= Q.at - 1 && v <= Q.at + Q.length + 0.25) return true;
     return inPoly(outline, u, v) || edgeDistance(outline, u, v) < shallow;
   };
+  // ── 탑 안: 문간 → 들머리 방(+v 변) → 가운데 돌기둥을 감아 오르는 비탈 → 첫째 단 꼭대기의 전망 마당.
+  // 층이 겹치므로 땅 높이 하나로는 못 나타내요. 비탈마다 디딤면을 따로 둬요(발 높이에 맞는 것을 골라 디뎌요).
+  const IN = T.inside ?? null;
+  const levels = [];
+  if (IN) {
+    const core = IN.core, lo = core + PAD, hi = IN.wall - PAD, Lr = 2 * core;
+    const rise = (y.tier1 - y.terrace) / IN.runs, dw = IN.door.half;
+    // 변 번호: 0은 +u 변(v가 줄어드는 쪽으로 올라가요), 1은 −v 변, 2는 −u 변, 3은 +v 변. [길을 따라 간 정도 t, 길 너비 쪽 자리]
+    const along = (side, u, v) => (side === 0 ? [(core - v) / Lr, u] : side === 1 ? [(core - u) / Lr, -v] : side === 2 ? [(v + core) / Lr, -u] : [(u + core) / Lr, v]);
+    const CORNER = [[1, -1], [-1, -1], [-1, 1], [1, 1]]; // 그 변의 비탈이 끝나는 모서리
+    levels.push({ name: 'door', y0: y.terrace, y1: y.terrace, h: (u, v) => (Math.abs(u) <= dw - PAD && v >= hi - 0.05 && v <= T.tier1.half0 + PAD + 0.05 ? y.terrace : -Infinity) });
+    levels.push({ name: 'hall', y0: y.terrace, y1: y.terrace, h: (u, v) => {
+      const au = Math.abs(u);
+      return v <= hi && au <= hi && (v >= lo || (v >= core && au >= core)) ? y.terrace : -Infinity;
+    } });
+    for (let k = 1; k <= IN.runs; k++) {
+      const side = (k - 1) % 4, ya = y.terrace + (k - 1) * rise, yb = k === IN.runs ? y.tier1 : ya + rise, [su, sv] = CORNER[side];
+      levels.push({ name: `run${k}`, side, y0: ya, y1: yb, h: (u, v) => {
+        const [t, a] = along(side, u, v);
+        if (a >= lo && a <= hi && t >= 0 && t <= 1) return ya + t * (yb - ya);
+        // 비탈 끝의 모서리 참(마지막 비탈은 전망 마당으로 바로 이어져요)
+        if (k < IN.runs && u * su >= core && u * su <= hi && v * sv >= core && v * sv <= hi) return yb;
+        return -Infinity;
+      } });
+    }
+    // 전망 마당: 팔각 둘째 단과 난간벽 사이. 비탈길이 올라오는 구멍과 그 난간, 네 귀의 돌기둥 자리는 비워요.
+    const oct = T.tier2.r0 + 0.5 + PAD, pr = T.tier1.half1 + 0.85, out = pr - 0.5 - PAD, rail = IN.rail + PAD;
+    levels.push({ name: 'roof', y0: y.tier1, y1: y.tier1, h: (u, v) => {
+      const au = Math.abs(u), av = Math.abs(v);
+      if (Math.max(au, av) > out) return -Infinity;
+      if (Math.max(au, av) < oct && (au + av) / Math.SQRT2 < oct) return -Infinity;
+      if (u >= -IN.wall - rail && u <= -core + rail && v >= IN.slot - rail && v < core) return -Infinity;
+      if (au > pr - 0.8 - PAD && av > pr - 0.8 - PAD) return -Infinity;
+      return y.tier1;
+    } });
+  }
+  /** 탑 안에서 발 높이(물낯에서) below 이하인 디딤면 가운데 가장 높은 것. 없으면 -Infinity */
+  const insideAt = (u, v, below = Infinity) => {
+    let g = -Infinity;
+    for (const s of levels) {
+      const h = s.h(u, v);
+      if (h <= below + 1e-6 && h > g) g = h;
+    }
+    return g;
+  };
   return {
-    site, q: [qx, qz], yaw: Math.atan2(qx, qz), toLocal, toWorld, outline, reach, y, heightAt, blocksLocal,
+    site, q: [qx, qz], yaw: Math.atan2(qx, qz), toLocal, toWorld, outline, reach, y, heightAt, blocksLocal, levels, insideAt,
     footprint: outline.map(([u, v]) => toWorld(u, v)),
     quay: { centre: toWorld(0, Q.at + Q.length * 0.6), end: toWorld(0, Q.at + Q.length) },
   };
@@ -298,11 +343,39 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
   // ── 첫째 단(네모): 위로 갈수록 조금 좁아지는 높은 몸통, 띠 장식과 좁은 창, 선창 쪽의 큰 문
   {
     const y0 = Y.terrace, y1 = Y.tier1, hAt = (yy) => T1.half0 + ((yy - y0) / (y1 - y0)) * (T1.half1 - T1.half0);
-    prism(4, T1.half0, T1.half1, y0, y1, stone);
-    k.box(-T1.half0 - 0.5, T1.half0 + 0.5, y0, y0 + 1.2, -T1.half0 - 0.5, T1.half0 + 0.5, trim); // 굽
+    const IN = T.inside ?? null; // 탑 안(비탈길)이 있으면 몸통을 비우고 앞면에 문 구멍을 내요
+    const dz = T1.half0, dw = IN?.door.half ?? 2.3, dh = IN?.door.height ?? 6.4;
+    // 네모 테(안이 빈 고리): 바깥 반 너비 a, 안쪽 반 너비 b. gap이 있으면 +v 변 가운데(문 자리)를 틔워요. b가 0이면 꽉 찬 판이에요.
+    const frame = (a, b, ya, yb, lk, gap = 0) => {
+      if (!(b > 0)) return k.box(-a, a, ya, yb, -a, a, lk);
+      k.box(-a, a, ya, yb, -a, -b, lk);
+      k.box(-a, -b, ya, yb, -b, b, lk);
+      k.box(b, a, ya, yb, -b, b, lk);
+      if (gap > 0) {
+        k.box(-a, -gap, ya, yb, b, a, lk);
+        k.box(gap, a, ya, yb, b, a, lk);
+      } else k.box(-a, a, ya, yb, b, a, lk);
+    };
+    const hole = IN ? IN.wall + 0.3 : 0; // 테의 안쪽 가장자리(바깥벽 속에 숨어요)
+    if (IN) {
+      prism(4, T1.half0, T1.half1, y0, y1, (nx, ny, nz) => (ny > 0.5 || nz > 0.5 ? null : stone)); // 앞면과 윗면은 따로 만들어요
+      // 앞면(+v): 기울어진 면 위에 문 구멍을 남기고 세 조각
+      const P3 = (u, yy) => [u, yy, hAt(yy)], yd = y0 + dh;
+      const quad = (A, B, C, D) => [...A, ...B, ...C, ...A, ...C, ...D];
+      const f = new BufferGeometry();
+      f.setAttribute('position', new BufferAttribute(new Float32Array([
+        ...quad(P3(-hAt(y0), y0), P3(-dw, y0), P3(-dw, yd), P3(-hAt(yd), yd)),
+        ...quad(P3(dw, y0), P3(hAt(y0), y0), P3(hAt(yd), yd), P3(dw, yd)),
+        ...quad(P3(-hAt(yd), yd), P3(hAt(yd), yd), P3(hAt(y1), y1), P3(-hAt(y1), y1)),
+      ]), 3));
+      f.computeVertexNormals();
+      k.geo(f, null, stone);
+      f.dispose();
+    } else prism(4, T1.half0, T1.half1, y0, y1, stone);
+    frame(T1.half0 + 0.5, hole, y0, y0 + 1.2, trim, IN ? dw + 0.9 : 0); // 굽
     for (const f of [0.26, 0.52, 0.78]) {
       const yy = y0 + (y1 - y0) * f, hh = hAt(yy) + 0.22;
-      k.box(-hh, hh, yy - 0.3, yy + 0.3, -hh, hh, trim); // 띠
+      frame(hh, hole, yy - 0.3, yy + 0.3, trim); // 띠
     }
     // 좁은 창(짙은 틈): 면마다 세 줄, 띠 사이마다 두 층
     const cols = [-0.5, 0, 0.5];
@@ -317,9 +390,8 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
         k.box(-hh - 0.05, -hh + 0.25, yy, yy + 2.3, a - 0.35, a + 0.35, dark);
       }
     }
-    // 큰 문(선창 쪽): 돌 문틀과 박공, 짙은 문짝
-    const dz = T1.half0, dw = 2.3, dh = 6.4;
-    k.box(-dw, dw, y0, y0 + dh, dz - 0.4, dz + 0.12, dark);
+    // 큰 문(선창 쪽): 돌 문틀과 박공. 안이 있으면 늘 열린 문간이고, 없으면 짙은 문짝으로 막아요.
+    if (!IN) k.box(-dw, dw, y0, y0 + dh, dz - 0.4, dz + 0.12, dark);
     k.box(-dw - 0.9, -dw, y0, y0 + dh + 0.6, dz - 0.3, dz + 0.5, trim);
     k.box(dw, dw + 0.9, y0, y0 + dh + 0.6, dz - 0.3, dz + 0.5, trim);
     k.box(-dw - 1.3, dw + 1.3, y0 + dh + 0.6, y0 + dh + 1.5, dz - 0.3, dz + 0.7, trim);
@@ -328,7 +400,7 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
     ped.dispose();
     // 머리: 내민 돌림띠, 전망 마당의 난간벽, 네 귀의 뾰족 돌기둥
     const hh = T1.half1 + 0.9;
-    k.box(-hh, hh, y1 - 0.9, y1, -hh, hh, trim);
+    frame(hh, hole, y1 - 0.9, y1, trim);
     const pr = hh - 0.05, pt = 0.5, ph = 1.15;
     k.box(-pr, pr, y1, y1 + ph, -pr, -pr + pt, stone);
     k.box(-pr, pr, y1, y1 + ph, pr - pt, pr, stone);
@@ -340,6 +412,82 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
       k.geo(g, at(sx * pr, y1 + 3.8, sz * pr), trim);
       g.dispose();
     }
+  }
+
+  // ── 탑 안(첫째 단): 가운데 돌기둥을 감아 오르는 비탈길. 바깥 햇빛을 받지 않고 횃불과 문으로 드는 빛만 받아요.
+  const torches = []; // 횃불 자리(섬 좌표 [u, 높이, v])
+  if (T.inside) {
+    const IN = T.inside, y0 = Y.terrace, y1 = Y.tier1, W = IN.wall, C = IN.core, th = IN.slab, top = y1 - 0.4, mid = (C + W) / 2;
+    const dw = IN.door.half, dh = IN.door.height, rise = (y1 - y0) / IN.runs, H1 = T1.half1;
+    const inStone = look(MAT.stone, T.stone, true), inFire = look(MAT.lamp, 0xffdba6, true), inBronze = look(MAT.metal, 0x7b6a45, true);
+    const vAt = (yy) => T1.half0 + ((yy - y0) / (y1 - y0)) * (T1.half1 - T1.half0);
+    // 바깥벽의 안쪽 면(얇은 판)과 가운데 돌기둥
+    k.box(W, W + 0.3, y0, top, -W - 0.3, W + 0.3, inStone);
+    k.box(-W - 0.3, -W, y0, top, -W - 0.3, W + 0.3, inStone);
+    k.box(-W, W, y0, top, -W - 0.3, -W, inStone);
+    k.wall('x', W, -1, -W, W, y0, top, 0.3, [{ a0: -dw, a1: dw, y0, y1: y0 + dh }], inStone);
+    k.box(-C, C, y0, top, -C, C, inStone);
+    // 문간: 두꺼운 벽을 지나는 통로의 옆면과 윗면
+    const vEnd = vAt(y0 + dh + 0.6) - 0.02;
+    k.box(-dw - 0.6, -dw, y0, y0 + dh + 0.6, W, vEnd, inStone);
+    k.box(dw, dw + 0.6, y0, y0 + dh + 0.6, W, vEnd, inStone);
+    k.box(-dw, dw, y0 + dh, y0 + dh + 0.6, W, vEnd, inStone);
+    // 안쪽 바닥(기단 윗면 바로 위에 한 겹): 들머리 방과 문간
+    const floorOnly = (nx, ny) => (ny > 0.5 ? inStone : null);
+    k.box(-W, W, y0, y0 + 0.02, C, W, floorOnly);
+    k.box(-dw, dw, y0, y0 + 0.02, W, T1.half0 - 0.05, floorOnly);
+    // 들머리 방의 −u 끝: 그 너머(비탈 밑의 빈 곳)는 막아요.
+    k.box(-W, -C, y0, y0 + 3 * rise - th, C - 0.3, C, inStone);
+    // 비탈 판(길을 따라 기울인 상자)과 모서리 참
+    const shear = new Matrix4();
+    const ramp = (side, ya, yb) => {
+      const L = 2 * C, w = W - C, alongX = side === 1 || side === 3, dir = side < 2 ? -1 : 1; // 변 0·1은 좌표가 줄수록 올라가요
+      const g = new BoxGeometry(alongX ? L : w, th, alongX ? w : L);
+      shear.identity();
+      shear.elements[alongX ? 1 : 9] = (dir * (yb - ya)) / L;
+      g.applyMatrix4(shear);
+      g.translate(side === 0 ? mid : side === 2 ? -mid : 0, (ya + yb) / 2 - th / 2, side === 1 ? -mid : side === 3 ? mid : 0);
+      k.geo(g, null, inStone);
+      g.dispose();
+    };
+    const CORNER = [[1, -1], [-1, -1], [-1, 1], [1, 1]];
+    const hT = IN.torch.height;
+    for (let i = 1; i <= IN.runs; i++) {
+      const side = (i - 1) % 4, ya = y0 + (i - 1) * rise, yb = ya + rise, [su, sv] = CORNER[side];
+      ramp(side, ya, yb);
+      // 비탈의 횃불(바깥벽 쪽)
+      for (let j = 1; j <= IN.torch.perRun; j++) {
+        const t = j / (IN.torch.perRun + 1), a = C - t * 2 * C, yy = ya + t * rise + hT;
+        torches.push(side === 0 ? [W - 0.14, yy, a] : side === 1 ? [a, yy, -W + 0.14] : side === 2 ? [-W + 0.14, yy, -a] : [-a, yy, W - 0.14]);
+      }
+      if (i === IN.runs) break;
+      k.box(Math.min(su * C, su * W), Math.max(su * C, su * W), yb - th, yb, Math.min(sv * C, sv * W), Math.max(sv * C, sv * W), inStone);
+      torches.push([su * (W - 0.14), yb + hT, sv * (W - 1.2)]);
+    }
+    torches.push([-(dw + 1.6), y0 + hT + 0.6, W - 0.14], [dw + 1.6, y0 + hT + 0.6, W - 0.14], [-W + 0.14, y0 + hT, W - 1.4]); // 들머리 방
+    for (const [u, yy, v] of torches) {
+      // 벽에 박은 받침과 불 그릇, 불꽃. 벽 쪽으로 붙여요.
+      const n = Math.abs(u) > Math.abs(v) ? [-Math.sign(u), 0] : [0, -Math.sign(v)];
+      const bx = u + n[0] * 0.14, bz = v + n[1] * 0.14;
+      k.box(Math.min(u, bx) - 0.04, Math.max(u, bx) + 0.04, yy - 0.2, yy - 0.12, Math.min(v, bz) - 0.04, Math.max(v, bz) + 0.04, inBronze);
+      const bowl = new CylinderGeometry(0.15, 0.09, 0.16, 10);
+      k.geo(bowl, at(bx, yy - 0.04, bz), inBronze);
+      bowl.dispose();
+      const flame = new ConeGeometry(0.11, 0.36, 8);
+      k.geo(flame, at(bx, yy + 0.22, bz), inFire);
+      flame.dispose();
+    }
+    // 지붕 판(전망 마당의 바닥이자 안의 천장): 마지막 비탈이 올라오는 자리는 길게 틔워요.
+    const roofLook = (nx, ny) => (ny > 0.5 ? stone : inStone);
+    k.box(-C, H1, top, y1, -H1, H1, roofLook);
+    k.box(-H1, -W, top, y1, -H1, H1, roofLook);
+    k.box(-W, -C, top, y1, -H1, IN.slot, roofLook);
+    k.box(-W, -C, top, y1, C, H1, roofLook);
+    // 구멍 둘레의 낮은 난간(올라오는 쪽 끝은 틔어 있어요)
+    const rl = IN.rail, rh = IN.railHeight;
+    k.box(-W - rl, -W, y1, y1 + rh, IN.slot - rl, C, stone);
+    k.box(-W - rl, -C + rl, y1, y1 + rh, IN.slot - rl, IN.slot, stone);
+    k.box(-C, -C + rl, y1, y1 + rh, IN.slot, C, stone);
   }
 
   // ── 둘째 단(팔각)
@@ -494,8 +642,31 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
     const [x, z] = plan.toWorld(s * (P.stair.width / 2 + 0.8), P.half - 0.9);
     return { x, y: water + Y.terrace + 2.9, z, radius: 16, color: [1.5, 0.95, 0.5] };
   });
+  // 탑 안의 횃불(낮에도 타요)
+  const IN = T.inside ?? null;
+  if (IN) {
+    for (const [u, yy, v] of torches) {
+      const [x, z] = plan.toWorld(u * 0.97, v * 0.97);
+      lamps.push({ x, y: water + yy + 0.3, z, radius: IN.torch.radius, color: IN.torch.color, inside: true });
+    }
+  }
+  // 큰 문으로 드는 하늘빛: 계단실 창처럼 문을 하늘빛 판으로 봐요(가깝고 마주 보는 면일수록 밝아요).
+  const windows = [];
+  if (IN) {
+    const [wx, wz] = plan.toWorld(0, T1.half0 - 0.3);
+    windows.push({ x: wx, y: water + Y.terrace + IN.door.height / 2, z: wz, area: 2 * IN.door.half * IN.door.height, normal: [-plan.q[0], 0, -plan.q[1]], open: IN.daylight });
+  }
+  // 탑 안의 디딤면(층이 겹쳐요): 충돌 계산이 발 높이에 맞는 것을 골라 디뎌요.
+  const span = T1.half0 * Math.SQRT2 + 2;
+  const surfaces = plan.levels.map((s) => ({
+    x0: site.x - span, x1: site.x + span, z0: site.z - span, z1: site.z + span,
+    h: (x, z) => {
+      const [u, v] = plan.toLocal(x, z), y = s.h(u, v);
+      return Number.isFinite(y) ? water + y : -Infinity;
+    },
+  }));
   return {
-    object3d: group, update, standAt, blocks, onIsland: (x, z) => Number.isFinite(standAt(x, z)), lamps,
+    object3d: group, update, standAt, blocks, onIsland: (x, z) => Number.isFinite(standAt(x, z)), lamps, surfaces, windows,
     near: (x, z) => Math.hypot(x - site.x, z - site.z) <= plan.reach,
     footprint: plan.footprint, center: [site.x, site.z],
     mooring: { x: plan.quay.centre[0], z: plan.quay.centre[1], r: Math.max(Q.width, Q.length) / 2 + (T.moor ?? 12) },
