@@ -17,6 +17,8 @@ import { createBuilding } from './building.js';
 import { createUnits } from './units.js';
 import { createBath } from './bath.js';
 import { createFerry, gridReader } from './ferry.js';
+import { createLighthouse, placeLighthouse } from './lighthouse.js';
+import { createVeranda } from './veranda.js';
 import { createLanes } from './lanes.js';
 import { createLamps, lampSpots } from './lamps.js';
 import { FACADE_LAMPS, FACADE_WINDOWS } from './shading.js';
@@ -177,9 +179,23 @@ export function create(ctx) {
   } catch (e) {
     console.warn('항구 자리를 정하지 못했어요:', e);
   }
+  const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
+  // ── 등대(2026-12-16): 강 한가운데의 돌섬과 120 m 탑. 배가 섬에 막히고 선창에 대야 해서 배보다 먼저 만들어요.
+  let lighthouse = null;
+  try {
+    const at = O.lighthouse ? placeLighthouse(O, (x, z) => !dryAt(x, z)) : null;
+    if (at) {
+      const water = waterAt(at.x, at.z);
+      lighthouse = createLighthouse(ctx, { O, site: at, water, shading });
+      group.add(lighthouse.object3d);
+      shading.facade.uniforms.uTower.value.set(at.x, water, at.z, O.lighthouse.height);
+      ctx.lighthouse = lighthouse.api;
+    } else if (O.lighthouse) console.warn('등대 자리를 찾지 못했어요');
+  } catch (e) {
+    console.warn('등대를 만들지 못했어요:', e);
+  }
   let ferry = null;
   try {
-    const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
     // 물살의 방향: 물가 바로 옆은 물살이 0이라서(기슭에서 잦아들어요), 그럴 때는 둘레의 더 깊은 물에서 읽어요.
     const flowAt = (x, z) => {
       let q = model.sample(x, z);
@@ -192,7 +208,10 @@ export function create(ctx) {
       }
       return [0, 0];
     };
-    ferry = createFerry(ctx, { material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read, sites, flowAt });
+    ferry = createFerry(ctx, {
+      material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read, sites, flowAt,
+      blocked: lighthouse ? lighthouse.blocks : null, moorings: lighthouse ? [lighthouse.mooring] : [],
+    });
     if (ferry) {
       group.add(...ferry.piers);
       ferry.boats.forEach((b) => ctx.scene.add(b));
@@ -207,8 +226,12 @@ export function create(ctx) {
   let mart = null;
   const farGround = (x, z) => Math.max(read(x, z)?.y ?? -Infinity, mart?.standAt(x, z) ?? -Infinity);
   const footing = {
-    terrain: (x, z) => (Math.hypot(x, z) <= O.walkRadius ? terrainAt(x, z) : farGround(x, z)),
+    terrain: (x, z) => {
+      if (lighthouse?.near(x, z)) return lighthouse.standAt(x, z); // 등대 섬: 돌 마당, 선창, 기단 위
+      return Math.hypot(x, z) <= O.walkRadius ? terrainAt(x, z) : farGround(x, z);
+    },
     dry: (x, z) => {
+      if (lighthouse?.near(x, z)) return lighthouse.onIsland(x, z);
       if (Math.hypot(x, z) <= O.walkRadius) return dryAt(x, z);
       if (!ferry?.zoneAt(x, z) || ferry.onFarPier(x, z)) return false;
       return (read(x, z)?.depth ?? -1) >= 0;
@@ -255,6 +278,21 @@ export function create(ctx) {
   } catch (e) {
     console.warn('화장실을 만들지 못했어요:', e);
   }
+  // ── 베란다(2026-12-16, 사용자: 「3면이 모두 유리인 베란다를 전 층에 설치」): 침대 방 남쪽의 유리 상자와 미닫이 유리문.
+  // 문을 눌러야 해서 바깥 묶음 밖에 둬요.
+  let veranda = null;
+  try {
+    veranda = createVeranda(ctx, { facade: shading.facade, glass: shading.glass });
+    veranda.object3d.userData.skipGI = true;
+    veranda.object3d.userData.noAO = true;
+    ctx.scene.add(veranda.object3d);
+    footing.surfaces.push(...veranda.surfaces);
+    footing.solids.push(veranda.solid);
+    ctx.collision?.setOutside?.(footing);
+    ctx.veranda = veranda.api;
+  } catch (e) {
+    console.warn('베란다를 만들지 못했어요:', e);
+  }
   // ── 흙길과 가로등(2026-12-16): 사용자가 지도에 그린 길을 그려진 땅 위에 띠로 얹고, 약 9 m마다 등을 세워요.
   let lanes = null, lamps = null;
   try {
@@ -269,7 +307,7 @@ export function create(ctx) {
         }
         return inside;
       };
-      const rects = [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])];
+      const rects = [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? []), ...(veranda ? [veranda.solid] : [])];
       const pad = 0.35;
       const blocked = (x, z) =>
         rects.some((r) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) ||
@@ -314,6 +352,7 @@ export function create(ctx) {
   try {
     const places = mart ? [{ name: O.mart.name ?? O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
     if (flag) places.push({ name: '태극기', kind: 'flag', center: flag.at });
+    if (lighthouse) places.push({ name: O.lighthouse.name, kind: 'lighthouse', footprint: lighthouse.footprint, center: lighthouse.center });
     ctx.map = createMap(ctx, {
       model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places,
       lanes: lanes?.lines ?? [], lamps: lamps?.spots ?? [],
@@ -343,7 +382,8 @@ export function create(ctx) {
     trees = createTrees(ctx, {
       model, groundY, siteH, shading,
       // 흙길 위와 길섶에는 나무가 서지 않아요(덤불은 길 위에만 없어요). 이니티움의 터와 앞마당에도요.
-      keepOff: (x, z, bush) => (lanes ? lanes.index.edge(x, z) < (bush ? 0.3 : keepTrees) : false) || (mart ? mart.inYard(x, z, 2) : false),
+      keepOff: (x, z, bush) => (lanes ? lanes.index.edge(x, z) < (bush ? 0.3 : keepTrees) : false) || (mart ? mart.inYard(x, z, 2) : false) ||
+        (veranda ? x > veranda.solid.x0 - 1.5 && x < veranda.solid.x1 + 1.5 && z > veranda.solid.z0 - 1.5 && z < veranda.solid.z1 + 1.5 : false),
     });
     if (trees) group.add(trees.object3d);
   } catch (e) {
@@ -378,11 +418,14 @@ export function create(ctx) {
     stairwell?.update(dt);
     units?.update(dt);
     bath?.update(dt);
+    veranda?.update(dt);
+    lighthouse?.update(dt);
     ferry?.update(dt);
-    if (ferry) {
-      // 잔교 끝 등과 뱃머리 횃불 가운데 보는 사람에게 가까운 것부터 ROAM개만 빛을 비춰요(횃불은 배를 따라 움직이고 일렁여요).
+    if (ferry || veranda) {
+      // 잔교 끝 등과 뱃머리 횃불, 베란다 유리문으로 새는 방 불빛 가운데 보는 사람에게 가까운 것부터 ROAM개만 빛을 비춰요
+      // (횃불은 배를 따라 움직이고 일렁여요. 베란다 불빛은 그 방의 등이 켜져 있을 때만 있어요).
       const u = shading.facade.uniforms, c = ctx.camera.position;
-      const all = ferry.lamps();
+      const all = [...(ferry?.lamps() ?? []), ...(veranda?.lamps.filter((l) => l.color[0] + l.color[1] + l.color[2] > 1e-3) ?? []), ...(lighthouse?.lamps ?? [])];
       for (const l of all) l.d2 = (l.x - c.x) ** 2 + (l.z - c.z) ** 2;
       all.sort((a, b) => a.d2 - b.d2);
       for (let i = 0; i < ROAM; i++) {

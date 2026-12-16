@@ -33,10 +33,13 @@ export function create(ctx) {
     // 화장실 문틀은 그림자를 받지 않아요: 벽 두께만큼 들어간 좁은 면이라, 천장 등의 그림자 가장자리가 거칠게 얼룩졌어요
     // (2026-12-16 사용자 사진 「여기 이상」). 등을 향한 면은 밝고 등진 면은 어둡게만 보여요.
     const frameOpt = d.kind === 'bath' ? { recv: false } : {};
+    // 베란다 문(2026-12-16)은 바깥벽에 났어요. 이 벽에서는 n = 0이 바깥 면, n = T가 방 쪽 면이라 문틀은 방 쪽으로만 내밀어요.
+    const veranda = d.kind === 'veranda';
+    const nOut = veranda ? 0 : -0.012;
     const f = (u0, u1, v0, v1, n0, n1, material, o) => box(group, ...m(u0, u1, v0, v1, n0, n1), material, { name: `${d.name} 틀`, ...frameOpt, ...o });
-    f(d.a0, d.a0 + j, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
-    f(d.a1 - j, d.a1, 0, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
-    f(d.a0, d.a1, d.head - j, d.head, -0.012, T + (entrance ? 0 : 0.012), steelFrame);
+    f(d.a0, d.a0 + j, 0, d.head, nOut, T + (entrance ? 0 : 0.012), steelFrame);
+    f(d.a1 - j, d.a1, 0, d.head, nOut, T + (entrance ? 0 : 0.012), steelFrame);
+    f(d.a0, d.a1, d.head - j, d.head, nOut, T + (entrance ? 0 : 0.012), steelFrame);
     if (entrance) f(d.a0, d.a1, 0, spec.threshold, -0.012, T, steelFrame);
     if (spec.casing) {
       // 문선: 문틀 둘레 양쪽 벽 면에 붙는 넓은 테. 벽 모서리가 가까우면 그만큼 좁혀요.
@@ -44,7 +47,7 @@ export function create(ctx) {
       const roomA0 = Math.max(...faces.map((x) => x.a0)), roomA1 = Math.min(...faces.map((x) => x.a1));
       const c0 = Math.min(spec.casing, d.a0 - roomA0 - 0.005), c1 = Math.min(spec.casing, roomA1 - d.a1 - 0.005);
       const ct = spec.casingThickness, top = d.head + spec.casing;
-      for (const [n0, n1] of [[-ct, 0], [T, T + ct]]) {
+      for (const [n0, n1] of veranda ? [[T, T + ct]] : [[-ct, 0], [T, T + ct]]) {
         if (c0 > 0.01) f(d.a0 - c0, d.a0, 0, top, n0, n1, frameMat, { name: `${d.name} 문선` });
         if (c1 > 0.01) f(d.a1, d.a1 + c1, 0, top, n0, n1, frameMat, { name: `${d.name} 문선` });
         f(d.a0 - Math.max(c0, 0), d.a1 + Math.max(c1, 0), d.head, top, n0, n1, frameMat, { name: `${d.name} 문선` });
@@ -52,7 +55,8 @@ export function create(ctx) {
     }
 
     // 화장실 문은 방 쪽 문틀까지만 여기서 만들어요. 문짝과 화장실 쪽은 src/outside/bath.js가 화장실 빛으로 그려요.
-    if (d.kind === 'bath') continue;
+    // 베란다 문도 문틀까지만이에요. 유리 미닫이 문짝은 src/outside/veranda.js가 만들어요.
+    if (d.kind === 'bath' || veranda) continue;
 
     // 문짝은 경첩을 축으로 도는 묶음 안에 만들어요. 닫힌 문짝은 묶음의 +u 쪽으로 뻗어요.
     const hingeU = d.hingeAt === 'a0' ? d.a0 + j : d.a1 - j;

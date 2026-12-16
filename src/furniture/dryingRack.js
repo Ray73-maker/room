@@ -89,7 +89,10 @@ export function create(ctx) {
     if (ctx.params?.capture) return null;
     try {
       const s = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null');
-      return valid(s) ? s : null;
+      if (!valid(s)) return null;
+      // 예전 처음 자리(침대 방 남쪽 벽에 기대어 세움)는 이제 베란다 문 앞이에요(2026-12-16). 그 자리 그대로면 새 처음 자리(베란다)로 옮겨요.
+      if (s.mode === 'lean' && Math.abs(s.x + 1.42) < 0.05 && Math.abs(s.z - 4.635) < 0.05 && Math.abs(s.y) < 0.05) return null;
+      return s;
     } catch { return null; }
   };
   const save = () => {

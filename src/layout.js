@@ -136,6 +136,9 @@ export const BLIND = {
  * hingeAt: 경첩이 있는 끝('a0' 또는 'a1'). swing: 문이 열리는 쪽(벽에 수직인 방향).
  * open: 지금 열려 있는지. locked: 잠겨 있는지. openDeg: 다 열었을 때 각도.
  */
+// 베란다 미닫이 유리문 자리(침대 방 남쪽 벽, x). 2층 빈 집도 같은 자리예요.
+const VERANDA_DOOR = { a0: -2.5, a1: -0.6, head: 2.1 };
+
 export const DOORS = [
   {
     id: 'exit',
@@ -179,6 +182,20 @@ export const DOORS = [
     hingeAt: 'a1',
     swing: [-1, 0, 0], // 화장실 안쪽(서쪽)으로 열려요
     openDeg: 90,
+    open: false,
+    locked: false,
+  },
+  {
+    id: 'veranda',
+    name: '베란다 문',
+    // 베란다(2026-12-16, 사용자: 「3면이 모두 유리인 베란다를 전 층에 설치」)로 나가는 큰 유리 미닫이문이에요.
+    // 이 문(kind 'veranda')은 벽 구멍과 방 쪽 문틀만 방 코드가 만들고, 유리 문짝과 베란다는 src/outside/veranda.js가 만들어요.
+    // 서쪽 짝이 동쪽으로 밀려서 열려요(동쪽 짝은 붙박이). 자리와 높이는 BUILDING.veranda.door와 같아요.
+    kind: 'veranda',
+    wall: 'bed-south',
+    room: 'bed',
+    a0: VERANDA_DOOR.a0, a1: VERANDA_DOOR.a1, head: VERANDA_DOOR.head,
+    swing: [0, 0, 1],
     open: false,
     locked: false,
   },
@@ -376,7 +393,8 @@ export const HOUSEHOLD = {
   // open: 펼친 모양(다리 사이 길이, 널대 높이, 날개 길이와 올라간 각). place: 내 앞 얼마에 놓는지. carry: 든 자리(앞·오른쪽·높이·기울기).
   dryingRack: {
     w: 0.52, h: 1.15, leanDepth: 0.15,
-    start: { mode: 'lean', x: -1.42, z: 4.635, y: 0, yaw: 0 },
+    // 처음 자리: 베란다 동쪽 끝에 펼쳐 둬요(2026-12-16. 그 전에는 침대 방 남쪽 벽에 기대어 세워 두었어요).
+    start: { mode: 'open', x: -0.56, z: 5.7, y: 0, yaw: Math.PI / 2 },
     open: { len: 0.62, top: 0.9, wing: 0.34, wingDeg: 20 },
     place: { open: 0.75, folded: 0.5 },
     carry: { ahead: 0.42, side: 0.34, lift: 0.12, tilt: 0.1 },
@@ -442,7 +460,8 @@ export const SWITCHES = [
 /** 콘센트. 높이는 바닥에서 가운데까지. */
 export const OUTLETS = [
   { id: 'out-desk', room: 'desk', x: D.x1, y: 0.3, z: 3.35, face: [-1, 0, 0] },
-  { id: 'out-bed', room: 'bed', x: B.x0 + 1.2, y: 0.3, z: B.z1, face: [0, 0, -1] },
+  // 침대 방 콘센트는 베란다 문(2026-12-16) 동쪽 옆 벽에 있어요(처음 자리는 문이 난 곳이었어요).
+  { id: 'out-bed', room: 'bed', x: VERANDA_DOOR.a1 + 0.23, y: 0.3, z: B.z1, face: [0, 0, -1] },
 ];
 
 /**
@@ -521,6 +540,12 @@ export const CAPTURE_SPOTS = [
   { id: 'stair-top', name: '현관문 밖 계단실', outside: true, pos: [1.3, 1.6, -0.6], look: [0.9, -0.6, -4.2], fov: 68 },
   { id: 'stair-ground', name: '1층 계단실과 출입문', outside: true, pos: [0.45, -3.72, -0.45], look: [2.6, -4.2, -1.0], fov: 68 },
   { id: 'building-south', name: '강가에서 본 건물', outside: true, pos: [10, -3.9, 10.5], look: [0.6, -2.2, 2.0], fov: 62 },
+  // 베란다(2026-12-16): 침대 방에서 유리문 너머로, 베란다 안에서 동쪽으로, 강가에서 올려다본 베란다
+  { id: 'veranda', name: '침대 방에서 본 베란다 문', pos: [-1.55, 1.6, 2.3], look: [-1.55, 1.25, 6.0], fov: 68 },
+  { id: 'veranda-in', name: '베란다 안(동쪽을 봄)', outside: true, pos: [-2.75, 1.6, 5.7], look: [0.0, 1.2, 5.75], fov: 72 },
+  { id: 'veranda-out', name: '강가에서 본 베란다', outside: true, pos: [-6.5, -4.2, 11.5], look: [-1.5, -1.6, 5.0], fov: 62 },
+  { id: 'lighthouse', name: '잔교에서 본 등대', outside: true, pos: [2.6, -4.55, 12.5], look: [-34.9, 42, 498.8], fov: 46 },
+  { id: 'lighthouse-quay', name: '등대 선창에서 올려다본 탑', outside: true, pos: [-31.2, -5.17, 446.4], look: [-34.9, 38, 498.8], fov: 78 },
   { id: 'building-north', name: '북동쪽에서 본 계단실', outside: true, pos: [9, -3.8, -9], look: [1.3, -2.4, -2.2], fov: 62 },
   { id: 'pier', name: '잔교에서 본 나룻배와 한강', outside: true, pos: [2.6, -4.55, 12.5], look: [4.4, -7.0, 20.5], fov: 62 },
   { id: 'boat-river', name: '강 위에서 본 잔교와 건물', outside: true, pos: [9.5, -6.3, 34], look: [2.5, -3.6, 4], fov: 62 },
@@ -589,6 +614,21 @@ export const BUILDING = {
     door: { jamb: 0.045, thickness: 0.045, openDeg: 92 }, // 현관문(철문, 집 안쪽으로 열려요)
     lamp: { size: 0.5, color: [2.2, 2.05, 1.8], radius: 9 }, // 천장 등(네모난 판 등): 한 변, 빛깔·세기, 닿는 거리
     sensor: { darkBelowDeg: 4, offAfter: 8 }, // 센서등: 해 높이가 이보다 낮을 때 들어가면 켜지고, 나간 뒤 이 초가 지나면 꺼져요
+  },
+  // 베란다(2026-12-16, 사용자: 「3면이 모두 유리인 베란다를 전 층에 설치」, src/outside/veranda.js).
+  // 2·3층은 침대 방 남쪽 바깥벽에서 강 쪽으로 depth만큼 나온 유리 상자이고, 1층은 남쪽 유리벽(침대 방 아래 칸) 앞에
+  // 같은 깊이로 붙인 유리 상자예요(1층이 들여 지어져 있어서 위층 베란다 바닥이 처마처럼 덮어요).
+  // 방과 사이에는 눌러 여닫는 유리 미닫이문이 있고, 건조대를 여기에 둬요.
+  veranda: {
+    depth: 1.3, // 바깥벽 면(1층은 유리벽)에서 남쪽 유리 바깥면까지
+    frame: 0.05, // 창살(짙은 쇠)의 굵기
+    rail: 0.07, // 유리 아래·위 가로살의 높이
+    bay: 1.1, // 남쪽 유리의 세로 창살 간격(어림. 폭에 맞춰 고르게 나눠요)
+    slab: 0.26, // 3층 바닥판 두께(2층 베란다의 천장). 2층 바닥판은 건물의 2층 바닥판(BUILDING.slab)과 같아요
+    roof: 0.16, // 3층 지붕판 두께
+    floor: 0.012, // 바닥 타일 두께
+    door: { ...VERANDA_DOOR, jamb: 0.045, sash: 0.055, thickness: 0.032, overlap: 0.06, seconds: 0.7 }, // 미닫이문: 문틀, 문짝 테 굵기, 문짝 두께, 겹침, 여닫는 시간
+    spill: { color: [1.5, 1.3, 1.0], radius: 4.2, y: 1.7 }, // 밤에 옆방 등이 켜져 있으면 유리문으로 새어 나오는 빛(문 한가운데, 그 층 바닥에서 잰 높이)
   },
   // 화장실(2026-12-16, 사용자가 고름·「모든 층에 화장실은 넣으세요」): 침대 방 서쪽 벽 바깥 남쪽 구석에 1~3층 같은 자리로 쌓아요.
   // inner는 2·3층 안쪽(동쪽 면은 침대 방 서쪽 벽 바깥면에 덧댄 lining 안쪽). 1층은 처마 밑을 채워 1층 유리벽 자리까지 넓고,
@@ -814,6 +854,27 @@ export const OUTSIDE = {
     // 라틴어 INITIUM(시작)을 골랐어요. 간판에는 원어 대문자만(한글 없이), 지도와 화면 글에는 읽는 소리 「이니티움」을 써요.
     sign: 'INITIUM',
     name: '이니티움',
+  },
+  // 등대(2026-12-16, 사용자: 「파로스의 등대 느낌으로 시야가 잘 가려지지 않게 한강 가운데 섬처럼」·
+  // 「거대 타워처럼(알랙산드리아 등대와 유사하게)」·높이 120 m·「탑 위까지 올라가기」). src/outside/lighthouse.js
+  // 강 한가운데의 돌섬 위에 네모 기단, 네모 첫째 단, 팔각 둘째 단, 둥근 셋째 단과 불 밝히는 정자를 쌓아요.
+  // 자리는 거주지에서 본 방위와 거리로 정하고, 그 방향에서 양쪽 기슭에서 가장 먼 물(강 한가운데)에 놓아요.
+  lighthouse: {
+    name: '등대',
+    bearing: 184, // 거주지에서 본 방위(북 0°, 동 90°, 남 180°). 사용자가 지도에서 3번(정남쪽 500 m)을 골랐어요
+    distance: [440, 580], // 이 거리 사이에서 강 한가운데를 골라요
+    height: 120, // 물낯에서 꼭대기까지
+    island: { radius: 42, top: 2.0, skirt: 9, foot: -3.5 }, // 돌섬: 마당 반지름(어림), 마당 높이(물낯에서), 돌 비탈의 폭과 발치 깊이
+    quay: { width: 16, length: 14, top: 0.55, stairs: 4, stairWidth: 10, at: 40 }, // 배 대는 돌 선창: 폭, 길이, 높이, 마당으로 오르는 계단 길이·폭, 섬 가운데에서 계단 머리까지
+    podium: { half: 22, height: 6, parapet: 1.0, wall: 0.6, stair: { width: 12, run: 12 } }, // 기단: 반 변, 높이, 난간벽, 큰 계단
+    tier1: { half0: 15, half1: 13.2, height: 60 }, // 네모 단
+    tier2: { r0: 8.6, r1: 7.3, height: 30 }, // 팔각 단(변까지의 거리)
+    tier3: { r0: 4.7, r1: 4.3, height: 10 }, // 둥근 단
+    lantern: { height: 5.5, ring: 3.7, columns: 8, column: 0.34, fire: 1.3 }, // 불 밝히는 정자: 기둥 고리, 가운데 불
+    cap: { height: 3.0 }, // 뾰족 지붕(그 위는 꼭대기 장식)
+    stone: 0xe4dbc6, trim: 0xcdc3ab, rock: 0x8b8578, roof: 0x5c8a80, dark: 0x2a2b2c,
+    beam: { length: 260, radius: 9, period: 18, strength: 0.17 }, // 밤에 천천히 도는 두 갈래 빛
+    moor: 12, // 선창에서 이만큼 안에 댄 배는 매여 있어요(떠내려가지 않아요)
   },
   // 남산 꼭대기의 큰 태극기(2026-12-15, 사용자 요청·고른 자리). 깃면은 국기법 시행령 비율(3:2)대로 코드로 그려요(src/outside/flag.js).
   // 처음 깃대 250 m·깃면 150×100 m가 너무 크다고 해서 같은 날 깃대 100 m·깃면 30×20 m로 줄였어요(사용자가 고름).

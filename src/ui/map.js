@@ -549,6 +549,40 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
         g.fill();
         continue;
       }
+      if (pl.kind === 'lighthouse') {
+        // 등대: 크게 볼 때는 돌섬의 모양, 그 위에 세 단 탑과 꼭대기 불빛 그림
+        const ex = pl.footprint.map((p) => p[0]);
+        if ((Math.max(...ex) - Math.min(...ex)) * pxm > 9 * u) {
+          g.fillStyle = 'rgb(198,190,172)';
+          g.strokeStyle = 'rgba(90,84,70,0.85)';
+          g.lineWidth = 1 * u;
+          line(pl.footprint, true);
+          g.fill();
+          g.stroke();
+        }
+        const lx = X(pl.center[0]), ly = Y(pl.center[1]);
+        g.fillStyle = '#f4efe2';
+        g.strokeStyle = '#3a352c';
+        g.lineWidth = 1.2 * u;
+        g.beginPath();
+        g.moveTo(lx - 5 * u, ly);
+        g.lineTo(lx - 3.6 * u, ly - 11 * u);
+        g.lineTo(lx - 2.5 * u, ly - 11 * u);
+        g.lineTo(lx - 1.8 * u, ly - 17 * u);
+        g.lineTo(lx + 1.8 * u, ly - 17 * u);
+        g.lineTo(lx + 2.5 * u, ly - 11 * u);
+        g.lineTo(lx + 3.6 * u, ly - 11 * u);
+        g.lineTo(lx + 5 * u, ly);
+        g.closePath();
+        g.fill();
+        g.stroke();
+        g.fillStyle = '#f2a93b';
+        g.beginPath();
+        g.arc(lx, ly - 19.5 * u, 2.4 * u, 0, Math.PI * 2);
+        g.fill();
+        g.stroke();
+        continue;
+      }
       const xs = pl.footprint.map((p) => p[0]);
       const pw = (Math.max(...xs) - Math.min(...xs)) * pxm;
       g.fillStyle = 'rgb(168,118,70)';
@@ -621,6 +655,10 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       if (!inView(pl.center)) continue;
       if (pl.kind === 'flag') {
         label(pl.name, X(pl.center[0]) + 7 * u, Y(pl.center[1]) - 29 * u, { size: 12, weight: 700, color: '#8a1f28' });
+        continue;
+      }
+      if (pl.kind === 'lighthouse') {
+        label(pl.name, X(pl.center[0]), Y(pl.center[1]) - 30 * u, { size: 12, weight: 700, color: '#5a4a1c' });
         continue;
       }
       const zs = pl.footprint.map((p) => p[1]);

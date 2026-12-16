@@ -356,7 +356,8 @@ try {
   check('다시 눌러 일어남', await until(page, () => window.__room.player.resting === null && window.__room.camera.position.y > 1.5, null, 10000));
   const rack0 = await page.evaluate(() => window.__room.dryingRack?.state());
   if (rack0) {
-    await setPose(page, { x: rack0.x, z: rack0.z - 0.5, yaw: Math.PI, pitch: -0.95, feet: 0 });
+    // 건조대는 베란다 동쪽 끝에 펼쳐져 있어요(2026-12-16). 그 서쪽에 서서 동쪽으로 내려다보고 눌러요.
+    await setPose(page, { x: rack0.x - 0.62, z: rack0.z, yaw: -Math.PI / 2, pitch: -0.95, feet: 0 });
     await frames(page, 4);
     await page.keyboard.press('KeyE');
     check('건조대를 눌러 듦', await until(page, () => window.__room.dryingRack.state().mode === 'held', null, 5000));
@@ -371,6 +372,31 @@ try {
     check('놓은 건조대 앞에서 멈춤', stopped.x > 1.55, `x=${stopped.x.toFixed(2)}`);
     await page.evaluate(() => window.__room.dryingRack.reset());
   } else check('건조대가 있음', false);
+  // ── 베란다(2026-12-16, 사용자: 「3면이 모두 유리인 베란다를 전 층에 설치」): 닫힌 유리 미닫이문에 막히고, 눌러 열면 베란다로 나가요.
+  for (const [name, key, feetY, z0, zDoor, zMin, zMax] of [['3층', 'door.veranda.open', 0, 4.1, 4.75, 5.3, 6.15], ['1층', 'veranda.1f.door.open', -5.32, 3.6, 4.25, 4.7, 5.5]]) {
+    await setPose(page, { x: -2.0, z: z0, yaw: Math.PI, pitch: -0.15, feet: feetY });
+    await frames(page, 4);
+    await page.keyboard.down('KeyW');
+    await page.waitForTimeout(1300);
+    await page.keyboard.up('KeyW');
+    const atGlass = await pose(page);
+    check(`${name} 닫힌 베란다 문에 막힘`, atGlass.z < zDoor && atGlass.z > z0 + 0.1, `z=${atGlass.z.toFixed(2)}`);
+    await page.keyboard.press('KeyE');
+    check(`${name} 베란다 문을 눌러 엶`, await until(page, (k) => window.__room.state.get(k) === true, key, 5000));
+    await page.waitForTimeout(1300); // 문짝이 다 밀릴 때까지
+    // 시험 브라우저는 화면이 느려 걸음도 느려요. 정한 시간만큼이 아니라 더 못 갈 때까지(유리에 닿을 때까지) 걸어요.
+    await page.keyboard.down('KeyW');
+    for (let i = 0, last = -Infinity, cur = (await pose(page)).z; i < 30 && cur - last > 0.01; i++) {
+      last = cur;
+      await page.waitForTimeout(700);
+      cur = (await pose(page)).z;
+    }
+    await page.keyboard.up('KeyW');
+    const onVeranda = await page.evaluate(() => ({ ...window.__room.player.getPose(), feet: window.__room.player.feet }));
+    check(`${name} 열린 문으로 베란다에 나가 유리 앞에서 멈춤`, onVeranda.z > zMin && onVeranda.z < zMax && Math.abs(onVeranda.feet - feetY) < 0.03,
+      `z=${onVeranda.z.toFixed(2)} 발=${onVeranda.feet.toFixed(2)}`);
+    await page.evaluate((k) => window.__room.state.set(k, false), key);
+  }
   // ── 생활 수치와 「상태」 칸(2026-12-16): 먹으면 배고픔이 줄고, V 키로 상태를 봐요.
   const ate = await page.evaluate(() => {
     const life = window.__room.life;
@@ -553,6 +579,67 @@ try {
     return { near, ok, riding: c.boat.state().riding };
   });
   check('떠내려간 배 옆에 설 자리가 있고 다시 탐', !!reboard.near && reboard.ok && reboard.riding);
+  // ── 등대(2026-12-16): 강 한가운데 돌섬의 선창에 배를 대고, 계단을 올라 마당과 기단 위까지 걸어가요.
+  const lh = await page.evaluate(() => {
+    const c = window.__room, L = c.lighthouse;
+    if (!L) return null;
+    const T = c.layout.OUTSIDE.lighthouse, Q = T.quay;
+    const intoIsland = c.boat.moveTo(L.site.x, L.site.z, 0, 'home'); // 섬 한가운데로는 못 들어가요
+    const [px, pz] = L.plan.toWorld(T.island.radius - 6, 0);
+    const intoPlaza = c.boat.moveTo(px, pz, 0, 'home');
+    const [x, z] = L.plan.toWorld(Q.width / 2 + 1.05, Q.at + Q.length - 4); // 선창 옆에 나란히(이물이 섬 쪽)
+    const moved = c.boat.moveTo(x, z, L.plan.yaw, 'home');
+    return { intoIsland, intoPlaza, moved, d: Math.hypot(L.site.x, L.site.z), az: ((Math.atan2(L.site.x, -L.site.z) * 180) / Math.PI + 360) % 360,
+      height: L.top - L.water, bank: L.site.bank, quayY: L.water + Q.top, plazaY: L.water + L.plan.y.plaza, terraceY: L.water + L.plan.y.terrace };
+  });
+  if (lh) {
+    check('등대가 정남쪽 500 m 강 한가운데에 서 있음(높이 120 m)', Math.abs(lh.d - 500) < 70 && Math.abs(lh.az - 184) < 1 && Math.abs(lh.height - 120) < 0.01 && lh.bank > 250,
+      `${lh.d.toFixed(0)} m · 방위 ${lh.az.toFixed(0)}° · 기슭까지 ${lh.bank} m`);
+    check('배가 등대 섬으로는 들어가지 못하고 선창 옆에는 댐', !lh.intoIsland && !lh.intoPlaza && lh.moved);
+    await sleep(600);
+    await frames(page, 4);
+    const lhCan = await until(page, () => window.__room.boat.state().canLeave, null, 5000);
+    await page.keyboard.press('Space');
+    const lhOff = await until(page, (y) => window.__room.player.resting === null && Math.abs(window.__room.player.feet - y) < 0.05, lh.quayY, 8000);
+    const lhBoat = await page.evaluate(() => window.__room.boat.boats().find((b) => b.id === 'home'));
+    check('등대 선창에 내리고 배는 매여 있음', lhCan && lhOff && lhBoat.moored, `발 ${(await page.evaluate(() => window.__room.player.feet)).toFixed(2)} · 선창 ${lh.quayY.toFixed(2)}`);
+    // 섬 좌표(u, v)의 자리에서 (du, dv) 쪽을 보고 서요.
+    const stand = (u, v, du, dv) => page.evaluate(([u, v, du, dv]) => {
+      const c = window.__room, L = c.lighthouse, [x, z] = L.plan.toWorld(u, v), [x2, z2] = L.plan.toWorld(u + du, v + dv);
+      c.player.setPose({ x, z, yaw: Math.atan2(-(x2 - x), -(z2 - z)), pitch: 0, feet: L.standAt(x, z) });
+    }, [u, v, du, dv]);
+    const local = () => page.evaluate(() => { const c = window.__room, q = c.player.getPose(), [u, v] = c.lighthouse.plan.toLocal(q.x, q.z); return { u, v, feet: c.player.feet }; });
+    const walkOn = async (done, limit = 60) => {
+      await page.keyboard.down('KeyW');
+      let cur = await local(), last = null;
+      for (let i = 0; i < limit && !done(cur) && (!last || Math.hypot(cur.u - last.u, cur.v - last.v) > 0.01); i++) {
+        last = cur;
+        await page.waitForTimeout(700);
+        cur = await local();
+      }
+      await page.keyboard.up('KeyW');
+      return cur;
+    };
+    const Tl = await page.evaluate(() => window.__room.layout.OUTSIDE.lighthouse);
+    await stand(0, Tl.quay.at + Tl.quay.stairs + 0.6, 0, -1); // 선창 계단 아래에서 섬 쪽으로
+    await frames(page, 4);
+    const up1 = await walkOn((q) => q.v < Tl.quay.at - 0.5);
+    check('선창 계단을 걸어 올라 돌 마당에 섬', up1.v < Tl.quay.at - 0.4 && Math.abs(up1.feet - lh.plazaY) < 0.03, `v=${up1.v.toFixed(2)} 발=${up1.feet.toFixed(2)} · 마당 ${lh.plazaY.toFixed(2)}`);
+    await stand(0, Tl.podium.half + 2.2, 0, -1); // 큰 계단의 위쪽에서 계단 머리로
+    await frames(page, 4);
+    const up2 = await walkOn((q) => q.v < Tl.podium.half - Tl.podium.wall - 1);
+    check('큰 계단을 걸어 올라 기단 위에 섬', up2.v < Tl.podium.half - Tl.podium.wall - 0.9 && Math.abs(up2.feet - lh.terraceY) < 0.03, `v=${up2.v.toFixed(2)} 발=${up2.feet.toFixed(2)} · 기단 위 ${lh.terraceY.toFixed(2)}`);
+    await stand(Tl.podium.half - 2.2, -4, 1, 0); // 기단 위에서 난간벽 쪽으로
+    await frames(page, 4);
+    const edge = await walkOn(() => false, 12);
+    check('기단 위 난간벽 앞에서 멈춤(떨어지지 않음)', edge.u < Tl.podium.half - Tl.podium.wall && edge.u > Tl.podium.half - 2.0 && Math.abs(edge.feet - lh.terraceY) < 0.03, `u=${edge.u.toFixed(2)} 발=${edge.feet.toFixed(2)}`);
+    await stand(Tl.tier1.half0 + 1.6, 3, -1, 0); // 탑 벽 쪽으로
+    await frames(page, 4);
+    const wall = await walkOn(() => false, 12);
+    check('탑 벽 앞에서 멈춤', wall.u > Tl.tier1.half0 && Math.abs(wall.feet - lh.terraceY) < 0.03, `u=${wall.u.toFixed(2)}`);
+    const reb = await page.evaluate(() => { const c = window.__room; return c.boat.board('home') && c.boat.state().riding; });
+    check('등대 선창의 배에 다시 탐', !!reb);
+  } else check('등대가 있음', false);
   // 거주지 앞 잔교로 돌아와요(뒤의 시험은 전처럼 거주지 배를 탄 채로 이어져요).
   const homeAgain = await page.evaluate(() => { const b = window.__room.boat; const ok = b.moveTo(b.home.x, b.home.z, b.home.heading, 'home'); return { ok, ...b.state() }; });
   check('배를 거주지 잔교로 되돌림', homeAgain.ok && homeAgain.riding && homeAgain.id === 'home');

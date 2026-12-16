@@ -78,6 +78,10 @@ export function unitPlan(L) {
   const bathDoor = L.DOORS.find((d) => d.id === 'bath');
   const bathHole = (y, d) => ({ a0: d.a0, a1: d.a1, y0: y, y1: y + BB.door.head, kind: 'door', jamb: BB.door.jamb });
   const bathZ0 = BB.inner.z0 - BB.wall; // 화장실 탑 북쪽 벽 바깥면(마감 전)
+  // 베란다 문 구멍(2026-12-16): 2층은 방(3층)과 같은 자리의 유리 미닫이문이에요(문틀과 문짝은 src/outside/veranda.js).
+  // 처마(위층 베란다 바닥) 밑이라 하늘이 덜 보여요.
+  const VD = B.veranda?.door;
+  const verandaHole = (y) => ({ a0: VD.a0, a1: VD.a1, y0: y, y1: y + VD.head, kind: 'glassdoor', jamb: VD.jamb, open: 0.6 });
 
   // ── 2층: 방(3층)과 같은 평면
   const second = (() => {
@@ -94,7 +98,7 @@ export function unitPlan(L) {
       { id: 'partition', axis: 'z', at: desk.x0, out: 1, a0: desk.z0, a1: desk.z1, depth: p, block: p, room: 0, both: 1, holes: [way] },
       { id: 'e-bed', axis: 'z', at: bed.x1, out: -1, a0: desk.z1, a1: bed.z1, depth: t, block: out, room: 1, holes: [] },
       { id: 'west', axis: 'z', at: bed.x0, out: 1, a0: bed.z0, a1: bed.z1, depth: t, block: out, room: 1, holes: [win(y, w.west), bathHole(y, bathDoor)] },
-      { id: 's-bed', axis: 'x', at: bed.z1, out: -1, a0: xW + sh, a1: xStep - sh, depth: t, block: out, room: 1, holes: [win(y, w.southBed)] },
+      { id: 's-bed', axis: 'x', at: bed.z1, out: -1, a0: xW + sh, a1: xStep - sh, depth: t, block: out, room: 1, holes: [VD ? verandaHole(y) : win(y, w.southBed)] },
     ];
     const sd = switchLike('desk-ceiling'), sb = switchLike('bed-ceiling');
     return {
@@ -142,7 +146,8 @@ export function unitPlan(L) {
     const glass = [
       { id: 'g-south', axis: 'x', at: gzS1, out: -1, a0: gxStep, a1: D.x1 },
       { id: 'g-step', axis: 'z', at: gxStep, out: -1, a0: gzS1, a1: gzS2 },
-      { id: 'g-south-bed', axis: 'x', at: gzS2, out: -1, a0: gx0, a1: gxStep },
+      // 침대 방 아래 칸의 남쪽 유리벽은 통째로 베란다 문이에요(pass: 부딪힘은 문짝이 맡아요. src/outside/veranda.js).
+      { id: 'g-south-bed', axis: 'x', at: gzS2, out: -1, a0: gx0, a1: gxStep, pass: !!VD },
       { id: 'g-west', axis: 'z', at: gx0, out: 1, a0: z0, a1: bathZ0 - clad },
     ].map((g) => ({ ...g, y0: y, y1: ceil, open: 0.7, depth: B.groundInset }));
     const sd = switchLike('desk-ceiling');
@@ -188,7 +193,7 @@ function lightWindows(F, wallDepth) {
     n: axis === 'x' ? [0, o] : [o, 0], halfU: (a1 - a0) / 2, halfV: (y1 - y0) / 2, depth, open, room,
   });
   for (const w of F.walls) {
-    for (const h of w.holes) if (h.kind === 'window') add(w.axis, w.at, w.out, h.a0, h.a1, h.y0, h.y1, wallDepth, h.open, w.room);
+    for (const h of w.holes) if (h.kind === 'window' || h.kind === 'glassdoor') add(w.axis, w.at, w.out, h.a0, h.a1, h.y0, h.y1, wallDepth, h.open, w.room);
   }
   for (const g of F.glass) add(g.axis, g.at, g.out, g.a0, g.a1, g.y0, g.y1, g.depth, g.open, 0);
   return list;
@@ -214,6 +219,7 @@ function floorShapes(F) {
     add(from, w.a1);
   }
   for (const g of F.glass) {
+    if (g.pass) continue;
     shapes.push(g.axis === 'x'
       ? { id: `unit:${F.id}:${g.id}`, type: 'segment', x0: g.a0, z0: g.at, x1: g.a1, z1: g.at, thickness: 0.12 }
       : { id: `unit:${F.id}:${g.id}`, type: 'segment', x0: g.at, z0: g.a0, x1: g.at, z1: g.a1, thickness: 0.12 });

@@ -72,7 +72,7 @@ export function gridReader({ xs, zs, index, rings, segments, r0, radius, y, dept
  * @param {object[]} [opts.sites] 거주지 밖의 항구들(src/outside/ports.js의 placePier 결과에 id와 name을 더한 것)
  * @param {(x:number,z:number)=>number[]} [opts.flowAt] 물살 [x, z](초속 m)
  */
-export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWater, wetAt, read, sites = [], flowAt = null }) {
+export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWater, wetAt, read, sites = [], flowAt = null, blocked = null, moorings = [] }) {
   // 배와 물결 자국은 화면에 그려진 물낯에 떠요. 멀리서는 땅 격자 칸이 커서, 물가 가까이의 그려진 물낯이
   // 지형 모형의 물보다 높거나 낮을 수 있어요(여의도 앞에서 0.5 m쯤). 모형에 띄우면 배가 잠겨 보였어요.
   const waterAt = (x, z) => {
@@ -345,6 +345,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
   const openWater = (x, z) => {
     if (F.range && Math.hypot(x - F.x, z - F.root) > F.range) return false;
     if (pierAt(x, z)) return false;
+    if (blocked?.(x, z)) return false; // 등대 섬과 그 선창
     if (!wetAt(x, z)) return false;
     const r = read(x, z);
     return !!r && r.depth < -F.minDepth;
@@ -581,7 +582,7 @@ export function createFerry(ctx, { material, foam, terrainAt, waterAt: modelWate
 
   // ── 떠내려가기: 잔교에 매지 않은 배는 물살을 따라 아주 천천히 흘러가다가, 더 갈 수 없거나 정한 거리에 이르면 기슭에 걸려요.
   // 걸어서 다시 탈 수 있어야 하므로, 배 옆에 설 자리가 있고 그 자리가 앞서 서 있던 자리에서 걸어서 이어질 때만 흘러가요.
-  const moored = (b) => nearPier(b.state.x, b.state.z, PORTS.moor ?? 10);
+  const moored = (b) => nearPier(b.state.x, b.state.z, PORTS.moor ?? 10) || moorings.some((m) => Math.hypot(b.state.x - m.x, b.state.z - m.z) <= m.r);
   const drifting = (b) => !!D && !b.state.riding && !!b.anchor && !!b.land && !b.snag && b.drift < D.reach && !moored(b);
   const walkable = (a, c) => {
     const n = Math.max(1, Math.ceil(Math.hypot(c.x - a.x, c.z - a.z) / 0.25));

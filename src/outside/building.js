@@ -45,6 +45,8 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
   const f2 = ([a0, a1]) => ({ a0, a1, y0: B.second + W.sill, y1: B.second + W.head, glass: true }); // 2층 가로로 긴 창
   const g1 = ([a0, a1]) => ({ a0, a1, y0: B.ground + W.sill, y1: B.ground + W.head, glass: true }); // 1층 창
   const w2 = W.second, w1 = W.ground;
+  const VD = B.veranda?.door;
+  const vd = (y) => ({ a0: VD.a0, a1: VD.a1, y0: y, y1: y + VD.head });
 
   // 면: axis(뻗은 축), at(바깥벽 면), out(바깥 방향), a0..a1, inset(1층을 들였는지), ground(1층 띠의 범위)
   const faces = [
@@ -53,7 +55,8 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     { axis: 'z', at: xE, out: 1, a0: zN - clad, a1: zS1 + clad, ground: [zN - clad, zS1 - inset], holes: [f2(w2.east), g1(w1.east)] },
     { axis: 'x', at: zS1, out: 1, a0: xStep + clad, a1: xE + clad, inset: true, holes: [...roomWin('desk-south'), f2(w2.southDesk)] },
     { axis: 'z', at: xStep, out: 1, a0: zS1 + clad, a1: zS2 + clad, inset: true, holes: [] },
-    { axis: 'x', at: zS2, out: 1, a0: xW, a1: xStep + clad, inset: true, holes: [f2(w2.southBed)] },
+    // 침대 방 남쪽 면: 베란다 문(2026-12-16) 자리만 뚫어요. 문과 베란다는 src/outside/veranda.js가 만들어요.
+    { axis: 'x', at: zS2, out: 1, a0: xW, a1: xStep + clad, inset: true, holes: VD ? [vd(0), vd(B.second)] : [f2(w2.southBed)] },
     { axis: 'z', at: xW, out: -1, a0: zN - clad, a1: bathN, inset: true, holes: [...roomWin('bed-west'), f2(w2.west)] },
   ];
   const inBand = (h, y0, y1) => h.y0 >= y0 - 1e-6 && h.y1 <= y1 + 1e-6;
@@ -111,7 +114,7 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
   const store = [
     { axis: 'x', at: gzS1, out: 1, a0: gxStep, a1: xE - wallIn },
     { axis: 'z', at: gxStep, out: 1, a0: gzS1, a1: gzS2 },
-    { axis: 'x', at: gzS2, out: 1, a0: gx0, a1: gxStep },
+    ...(VD ? [] : [{ axis: 'x', at: gzS2, out: 1, a0: gx0, a1: gxStep }]), // 베란다가 있으면 이 칸은 베란다 문이에요
     { axis: 'z', at: gx0, out: -1, a0: zN + wallIn, a1: bathN },
   ];
   for (const s of store) {

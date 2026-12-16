@@ -251,6 +251,7 @@ uniform vec4 uLampPos[LAMPS]; // 자리와 닿는 거리(w가 0이면 없는 등
 uniform vec4 uLampCol[LAMPS]; // 빛깔·세기, w가 1이면 계단실 안 등
 uniform float uLampOn; // 등이 켜진 정도(해가 지면 1)
 uniform float uGlow; // 아래층 창에 불이 켜진 정도
+uniform vec4 uTower; // 등대: 밑동의 자리(xyz)와 높이(w, 0이면 없음). 밤에 돌 탑을 올려 비추는 조명에 써요
 #define WINS ${FACADE_WINDOWS}
 uniform vec4 uWinPos[WINS]; // 계단실 창(안쪽 면 가운데)과 넓이(w가 0이면 없는 창)
 uniform vec4 uWinNrm[WINS]; // 창이 안쪽으로 향하는 쪽(xyz)과 빛이 들어오는 정도(w: 나무 살에 가리면 줄어요)
@@ -335,6 +336,44 @@ void main() {
     col = base * (0.93 + 0.07 * vnoise(uv * 23.0) + 0.05 * (hash12(floor(uv * 90.0)) - 0.5)) * light;
   } else if (m == 5.0) {
     col = base * (0.97 + 0.03 * vnoise(uv * 3.0)) * light;
+  } else if (m == 8.0 || m == 9.0) {
+    // 다듬은 돌(등대): 켜마다 엇갈려 쌓은 돌. 둥근 면(9)은 가로 켜만 그려요. 멀어지면 이음매가 흐려져요(자글거리지 않게).
+    float jf = 1.0 - smoothstep(60.0, 300.0, dist);
+    float seam = 1.0;
+    float tone = 1.0;
+    float streak = 1.0;
+    if (horiz) {
+      vec2 g = uv / 1.4;
+      g.x += 0.5 * mod(floor(g.y), 2.0);
+      vec2 f = fract(g);
+      float e = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y)) * 1.4;
+      seam = 1.0 - 0.2 * jf * (1.0 - smoothstep(0.008, 0.03, e));
+      tone = 1.0 + 0.1 * jf * (hash12(floor(g)) - 0.5);
+    } else {
+      vec2 t = normalize(vec2(-n.z, n.x) + vec2(1e-5, 0.0));
+      float along = dot(vWorld.xz, t);
+      float row = floor(vWorld.y / 0.75);
+      float fy = fract(vWorld.y / 0.75);
+      float e = min(fy, 1.0 - fy) * 0.75;
+      float id = row * 7.0;
+      if (m == 8.0) {
+        float gx = along / 1.6 + 0.5 * mod(row, 2.0);
+        float fx = fract(gx);
+        e = min(e, min(fx, 1.0 - fx) * 1.6);
+        id += floor(gx) * 13.0;
+      }
+      seam = 1.0 - 0.24 * jf * (1.0 - smoothstep(0.008, 0.035, e));
+      tone = 1.0 + 0.12 * jf * (hash12(vec2(id, row)) - 0.5);
+      streak = 1.0 - 0.1 * vnoise(vec2(along * 1.3, vWorld.y * 0.07)); // 비에 씻긴 세로 얼룩
+    }
+    float mottle = 0.92 + 0.1 * vnoise(uv * 0.3) + 0.06 * vnoise(uv * 2.1);
+    col = base * seam * tone * streak * mottle * light;
+    if (uTower.w > 0.0) {
+      // 밤: 밑동에서 올려 비추는 따뜻한 조명과 꼭대기 불빛이 돌에 번져요.
+      float h = clamp((vWorld.y - uTower.y) / uTower.w, 0.0, 1.0);
+      float flood = uLampOn * (0.5 * exp(-h * 2.4) + 0.2 + 0.9 * smoothstep(0.8, 0.95, h));
+      col += base * seam * mottle * vec3(1.0, 0.72, 0.44) * flood * (horiz ? 0.035 : 0.07);
+    }
   } else {
     col = base * light;
   }
@@ -935,6 +974,7 @@ export function createOutsideShading(hazeDist) {
     uLampCol: { value: Array.from({ length: FACADE_LAMPS }, () => new Vector4()) },
     uLampOn: { value: 0 },
     uGlow: { value: 0 },
+    uTower: { value: new Vector4() },
     uWinPos: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
     uWinNrm: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
   }, { vertexColors: true });

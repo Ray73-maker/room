@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as layout from '../src/layout.js';
 import { createCollision } from '../src/player/collision.js';
+import { verandaPlan } from '../src/outside/veranda.js';
 
 const { ROOMS, WALLS, DOORS, DOOR_SPEC, FURNITURE, PLAYER, T_EXT } = layout;
 const R = PLAYER.radius;
@@ -114,15 +115,30 @@ test('침대 방의 네 벽으로 걸어가면 벽이나 그 앞 가구에서 �
     assert.ok(close(west.x, B.x0 + R), `서쪽 벽 dt=${dt}: x=${west.x}`);
 
     // 빨래 건조대는 들어 옮기는 물건이라(src/furniture/dryingRack.js가 자리를 알려 줘요) 고정 장애물에 없어요.
-    const south = walk(col, { x: -2.3, z: 3.0 }, [0, 1], 4, dt);
+    // 남쪽 벽에는 베란다 문(2026-12-16)이 나 있어요. 문 서쪽의 벽 앞에서는 벽에서 멈춰요.
+    const VD = DOORS.find((d) => d.id === 'veranda');
+    const south = walk(col, { x: B.x0 + R + 0.01, z: 3.0 }, [0, 1], 4, dt);
     assert.ok(close(south.z, B.z1 - R), `남쪽 벽 dt=${dt}: z=${south.z}`);
-    // 건조대를 놓으면 그 앞에서 멈춰요(벽에 기대어 세운 처음 자리).
+    // 닫힌 베란다 문(유리 미닫이, src/outside/veranda.js가 넣어요) 앞에서 멈추고, 열면 서쪽 반으로 지나가요.
+    const V3 = verandaPlan(layout).floors.find((f) => f.id === '3f');
+    const shut = createCollision(layout);
+    { const { id, ...shape } = V3.doorShape(false); shut.setDynamic(id, shape); }
+    const atDoor = walk(shut, { x: (VD.a0 + VD.a1) / 2, z: 3.0 }, [0, 1], 4, dt);
+    assert.ok(atDoor.z < B.z1 + T_EXT / 2 && atDoor.z > B.z1 - R - 0.2, `닫힌 베란다 문 dt=${dt}: z=${atDoor.z}`);
+    const opened = createCollision(layout);
+    { const { id, ...shape } = V3.doorShape(true); opened.setDynamic(id, shape); }
+    const through = walk(opened, { x: VD.a0 + 0.45, z: 3.0 }, [0, 1], 3, dt);
+    assert.ok(through.z > B.z1 + T_EXT, `열린 베란다 문 dt=${dt}: z=${through.z}`);
+    const fixedHalf = walk(opened, { x: VD.a1 - 0.45, z: 3.0 }, [0, 1], 3, dt);
+    assert.ok(fixedHalf.z < B.z1 + T_EXT / 2, `붙박이 짝 dt=${dt}: z=${fixedHalf.z}`);
+    // 건조대를 벽에 기대어 세워 놓으면 그 앞에서 멈춰요.
     const K = layout.HOUSEHOLD.dryingRack;
+    const spot = { x: -1.42, z: 4.4 };
     const placed = createCollision(layout);
     placed.setDynamic('dryingRack', { type: 'segment', thickness: K.leanDepth, above: -0.5, below: 1.2,
-      x0: K.start.x - K.w / 2, z0: K.start.z + K.leanDepth / 2, x1: K.start.x + K.w / 2, z1: K.start.z + K.leanDepth / 2 });
-    const rack = walk(placed, { x: K.start.x, z: 3.0 }, [0, 1], 4, dt);
-    assert.ok(close(rack.z, K.start.z - R), `건조대 dt=${dt}: z=${rack.z}`);
+      x0: spot.x - K.w / 2, z0: spot.z + K.leanDepth / 2, x1: spot.x + K.w / 2, z1: spot.z + K.leanDepth / 2 });
+    const rack = walk(placed, { x: spot.x, z: 3.0 }, [0, 1], 4, dt);
+    assert.ok(close(rack.z, spot.z - R), `건조대 dt=${dt}: z=${rack.z}`);
 
     // 남쪽으로 더 나온 부분의 동쪽 벽
     const east = walk(col, { x: -1.6, z: 4.35 }, [1, 0], 4, dt);
@@ -383,6 +399,8 @@ test('아무렇게나 수천 걸음을 걸어도 장애물 안이나 건물 밖�
       // 화장실 문(2026-12-16)은 닫아 둬요. 문짝과 화장실 벽은 실제로는 src/outside/bath.js가 넣어요.
       const bathDoor = DOORS.find((d) => d.id === 'bath');
       if (bathDoor) col.setDynamic('door.bath', leaf(bathDoor, 0));
+      // 베란다 문(2026-12-16)도 닫아 둬요. 문짝과 베란다 유리는 실제로는 src/outside/veranda.js가 넣어요.
+      { const { id, ...shape } = verandaPlan(layout).floors.find((f) => f.id === '3f').doorShape(false); col.setDynamic(id, shape); }
 
       let p = { x: PLAYER.start.x, z: PLAYER.start.z };
       let angle = rnd() * Math.PI * 2;

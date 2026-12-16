@@ -3,7 +3,7 @@
 // 재질 번호는 src/outside/shading.js의 facade와 같아요.
 import { BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Matrix4, Quaternion, Vector3 } from 'three';
 
-export const MAT = { concrete: 0, wood: 1, metal: 2, glass: 3, lamp: 4, plaster: 5, floor: 6, tile: 7 };
+export const MAT = { concrete: 0, wood: 1, metal: 2, glass: 3, lamp: 4, plaster: 5, floor: 6, tile: 7, stone: 8, stoneRound: 9 };
 
 /** 재질 하나: { m: MAT 번호, inside: 계단실 안이면 true, color: 색(16진수) } */
 export const look = (m, color, inside = false) => ({ m, inside, color: new Color(color) });
