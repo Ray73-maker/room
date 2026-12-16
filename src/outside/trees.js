@@ -75,7 +75,7 @@ function pineGeometry(simple) {
   return white(g);
 }
 
-export function createTrees(ctx, { model, groundY, siteH, shading, clear = [] }) {
+export function createTrees(ctx, { model, groundY, siteH, shading, clear = [], keepOff = null }) {
   const items = [];
   // 낮은 화질에서는 숲을 조금 성기게 해요.
   const thin = ctx?.quality?.tier === 'low' ? 1.4 : 1;
@@ -134,6 +134,7 @@ export function createTrees(ctx, { model, groundY, siteH, shading, clear = [] })
       // 비워 둔 터(대형마트와 앞마당)에는 서지 않아요. 덩어리는 그 반지름만큼 더 떨어져야 해요.
       const pad = Math.max(3.5 * size, clump);
       if (clear.some((c) => x > c.x0 - pad && x < c.x1 + pad && z > c.z0 - pad && z < c.z1 + pad)) continue;
+      if (keepOff && keepOff(x, z, bush)) continue; // 흙길 위와 길섶
       items.push({ kind, near, bush, x, y, z, size, clump, tone: rand(id, 7), turn: rand(id, 8) * Math.PI * 2, pick: rand(id, 9) });
     }
   }

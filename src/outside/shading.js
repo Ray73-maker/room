@@ -2,7 +2,7 @@
 // - 햇빛과 하늘빛은 src/lighting/basic.js가 매 프레임 채우는 ctx.sun과 하늘색(ctx.scene.background)을 따라요.
 // - 먼 곳은 하늘의 지평선 색으로 푸르스름하게 흐려져요(공기 원근).
 // - 질감은 그림 파일 없이 셰이더 안의 잡음으로 만들어요(풀결, 숲의 우듬지, 물결).
-import { Color, DataTexture, DoubleSide, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
+import { AdditiveBlending, Color, DataTexture, DoubleSide, RedFormat, ShaderMaterial, Vector2, Vector3, Vector4 } from 'three';
 import { BRIGHT_STARS, moonPosition, localSiderealDeg } from '../moon.js';
 import { SITE, sunDirection } from '../sun.js';
 
@@ -233,8 +233,12 @@ varying vec2 vMat;
 void main() {
   vColor = color;
   vMat = aMat;
-  vN = normalize(mat3(modelMatrix) * normal);
-  vec4 wp = modelMatrix * vec4(position, 1.0);
+  mat4 mm = modelMatrix;
+  #ifdef USE_INSTANCING
+    mm = modelMatrix * instanceMatrix; // 가로등처럼 같은 모양을 여러 개 그릴 때
+  #endif
+  vN = normalize(mat3(mm) * normal);
+  vec4 wp = mm * vec4(position, 1.0);
   vWorld = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }`;
@@ -626,6 +630,89 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// 흙길 띠(src/outside/lanes.js): 그려진 땅 위에 얹는 반투명 띠예요. 다져진 흙에 가까이서는 바퀴 자국 두 줄이 보이고,
+// 가운데와 길섶은 풀이 남아 있어 아래 땅이 비쳐요. 물가에서는 흐려져요.
+const LANE_VERT = /* glsl */ `
+#include <common>
+attribute vec4 aLane; // x: 길 가운데에서 잰 거리(m, 부호 있음), y: 길 반폭, z: 물낯에서 잰 높이, w: 길 끝에서 흐려지는 정도
+varying vec4 vLane;
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vLane = aLane;
+  vN = normal;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const LANE_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+uniform vec3 uRoadColor;
+varying vec4 vLane;
+varying vec3 vN;
+varying vec3 vWorld;
+void main() {
+  vec3 n = normalize(vN);
+  n = n.y < 0.0 ? -n : n;
+  float d = length(vWorld - cameraPosition);
+  vec2 p = vWorld.xz;
+  float rd = abs(vLane.x), halfW = vLane.y;
+  float wide = smoothstep(1.2, 1.7, halfW); // 수레가 다니는 넓은 길에만 바퀴 자국이 있어요
+  float raa = max(fwidth(rd), 0.02);
+  // 길섶은 반듯하지 않고 들쭉날쭉해요.
+  float ragged = (vnoise(p * 0.8) - 0.5) * 0.55 + (vnoise(p * 2.9 + 4.0) - 0.5) * 0.2;
+  float edge = halfW + ragged * min(1.0, halfW * 0.6);
+  float roadK = 1.0 - smoothstep(edge - raa - 0.2, edge + raa + 0.2, rd);
+  roadK *= smoothstep(0.05, 0.3, vLane.z) * vLane.w;
+  float rNear = 1.0 - smoothstep(15.0, 90.0, d);
+  vec3 dirt = uRoadColor * (0.88 + 0.24 * vnoise(p * 0.9)) * (0.92 + 0.16 * vnoise(p * 0.05));
+  dirt *= 1.0 + (vnoise(p * 7.0) - 0.5) * 0.16 * rNear; // 가까이서 보이는 잔 흙 알갱이
+  float rut = (1.0 - smoothstep(0.12, 0.32, abs(rd - 0.75))) * rNear * wide;
+  dirt *= 1.0 - 0.22 * rut;
+  float rMid = (1.0 - smoothstep(0.16, 0.4, rd)) * rNear * wide;
+  float rRim = smoothstep(edge - 0.6, edge - 0.1, rd) * smoothstep(0.35, 0.65, vnoise(p * 1.7));
+  float a = roadK * (1.0 - max(rMid * 0.7, rRim * 0.6));
+  if (a < 0.004) discard;
+  vec3 c = dirt * lightAt(n);
+  gl_FragColor = vec4(aerial(c, d), a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+// 가로등이 길바닥에 비춘 빛(src/outside/lamps.js): 땅에 붙인 둥근 그물을 더하기 섞기로 그려요. 해가 지면 켜져요.
+const POOL_VERT = /* glsl */ `
+#include <common>
+attribute vec3 aPool; // xy: 등 밑에서 잰 자리(반지름 1), z: 물낯에서 잰 높이
+varying vec3 vP;
+varying vec3 vWorld;
+void main() {
+  vP = aPool;
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorld = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}`;
+const POOL_FRAG = /* glsl */ `
+#include <common>
+${COMMON}
+uniform float uLampOn;
+uniform vec3 uPoolColor;
+varying vec3 vP;
+varying vec3 vWorld;
+void main() {
+  if (uLampOn <= 0.001) discard;
+  float r = length(vP.xy);
+  float f = max(1.0 - r, 0.0);
+  f = f * f * (0.3 + 0.7 * f); // 등 밑이 가장 밝고 가장자리로 부드럽게 사그라져요
+  f *= smoothstep(-0.05, 0.3, vP.z); // 물 위에는 비치지 않아요
+  float d = length(vWorld - cameraPosition);
+  float grain = 0.82 + 0.36 * vnoise(vWorld.xz * 2.1); // 흙과 풀의 얼룩
+  vec3 c = uPoolColor * f * grain * uLampOn * exp(-d / uHazeDist);
+  gl_FragColor = vec4(c, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
 /** 창밖 재질 모음. update(ctx, dt)로 해와 하늘을 맞춰요. */
 export function createOutsideShading(hazeDist) {
   const u = {
@@ -663,6 +750,15 @@ export function createOutsideShading(hazeDist) {
     uWinPos: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
     uWinNrm: { value: Array.from({ length: FACADE_WINDOWS }, () => new Vector4()) },
   }, { vertexColors: true });
+  // 흙길 띠: 땅과 같은 흙빛(uRoadColor)을 써요. 땅과 거의 같은 높이라 깊이는 쓰지 않고, 땅보다 조금 앞에 그려요.
+  const lane = make(LANE_VERT, LANE_FRAG, { uRoadColor: terrain.uniforms.uRoadColor }, {
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
+    side: DoubleSide,
+  });
+  // 가로등이 길바닥에 비춘 빛. 세기와 빛깔은 src/outside/index.js에서 OUTSIDE.lanes.lamps 값으로 정해요.
+  const pool = make(POOL_VERT, POOL_FRAG, { uLampOn: facade.uniforms.uLampOn, uPoolColor: { value: new Color(0.3, 0.21, 0.12) } }, {
+    transparent: true, depthWrite: false, blending: AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
+  });
   const foam = make(FOAM_VERT, FOAM_FRAG, {}, {
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4,
     side: DoubleSide, // 물결 판은 감는 방향이 섞여 있어서 양면으로 그려요(위에서만 보여요).
@@ -741,5 +837,5 @@ export function createOutsideShading(hazeDist) {
       wind.y = (wind.y + Math.cos(toward) * v * dt) % 200000;
     }
   }
-  return { terrain, bark, card, sky, facade, foam, uniforms: u, update };
+  return { terrain, bark, card, sky, facade, foam, lane, pool, uniforms: u, update };
 }

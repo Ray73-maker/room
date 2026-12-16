@@ -250,6 +250,33 @@ try {
   await frames(page, 4);
   const ground = await feetNow();
   check('1층 출입문으로 나가 땅에 섬', outDoor && ground < -5.3 && ground > -6.2, `x=${(await pose(page)).x.toFixed(2)} feet=${ground.toFixed(2)}`);
+  // ── 집 앞 강변길과 가로등(2026-12-16): 길 두 갈래와 약 9 m마다 선 낮은 길등. 기둥에는 부딪혀요.
+  const laneInfo = await page.evaluate(() => {
+    const c = window.__room, L = c.lanes;
+    if (!L) return null;
+    const near = L.lamps.filter((s) => Math.hypot(s.x, s.z) < 80);
+    return {
+      lines: L.lines.map((l) => l.id), lamps: L.lamps.length, near: near.length,
+      onLane: L.lamps.filter((s) => L.edge(s.x, s.z) < 0).length,
+      standable: near.filter((s) => c.collision.canStand(s.x, s.z)).length,
+      mesh: !!c.scene.getObjectByName('outside-lanes') && !!c.scene.getObjectByName('outside-lamp-pools'),
+      first: (() => { const s = L.lamps.find((q) => q.line === 'exit') ?? near[0]; return s ? { x: s.x, z: s.z, y: s.y } : null; })(),
+    };
+  });
+  check('집 앞 강변길과 가로등이 놓임', !!laneInfo && laneInfo.lines.includes('riverside') && laneInfo.lines.includes('exit') && laneInfo.lamps >= 12 && laneInfo.onLane <= 2 && laneInfo.standable === laneInfo.near && laneInfo.mesh, JSON.stringify(laneInfo));
+  if (laneInfo?.first) {
+    // 등의 서쪽 1 m에서 등을 향해 곧장 걸어요. 기둥 속으로 들어가지 못해요.
+    const lp = laneInfo.first;
+    await setPose(page, { x: lp.x - 1.0, z: lp.z, yaw: -Math.PI / 2, pitch: 0, feet: lp.y });
+    await frames(page, 4);
+    await page.keyboard.down('KeyW');
+    await until(page, (q) => window.__room.player.getPose().x > q.x - 0.45, lp, 12000);
+    await sleep(1500);
+    await page.keyboard.up('KeyW');
+    const at = await pose(page);
+    const gap = Math.hypot(at.x - lp.x, at.z - lp.z);
+    check('가로등 기둥에 부딪혀 뚫고 지나가지 못함', gap > 0.25 && gap < 0.9, `등까지 ${gap.toFixed(2)} m`);
+  }
   // 1층에서 서쪽 계단을 걸어 올라가요.
   await setPose(page, { x: 0.7, z: -1.0, yaw: 0, pitch: 0, feet: -5.32 });
   await page.keyboard.down('KeyW');
@@ -700,6 +727,9 @@ try {
   await sleep(3000);
   const nextDoor = await around();
   check('옆방 등만 켜면 이 방은 어두움', nextDoor.mid < 0.1 && nextDoor.mid > 0.002, show(nextDoor));
+  // 가로등은 해가 지면 켜져요.
+  const lampOn = await np.evaluate(() => window.__room.scene.getObjectByName('outside-lamp-pools')?.material.uniforms.uLampOn.value ?? -1);
+  check('밤에는 가로등이 켜져 있음', lampOn > 0.99, `켜진 정도 ${lampOn}`);
   check('밤 화면에서도 오류 없음', (await np.evaluate(() => window.__errors.length)) === 0);
   await night.close();
 } finally {

@@ -15,6 +15,8 @@ import { createFlag } from './flag.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
 import { createFerry, gridReader } from './ferry.js';
+import { createLanes } from './lanes.js';
+import { createLamps, lampSpots } from './lamps.js';
 import { FACADE_LAMPS, FACADE_WINDOWS } from './shading.js';
 
 /**
@@ -147,12 +149,13 @@ export function create(ctx) {
     console.warn('계단실을 만들지 못했어요:', e);
   }
   // ── 건물 앞 한강의 잔교와 나룻배(배 타기). 배는 누를 수 있어야 해서 바깥 묶음(누르기 광선 제외) 밖에 둬요.
+  // 화면에 그려진 땅 그물눈에서 높이와 물 깊이를 읽어요(배, 흙길, 가로등이 그려진 땅에 맞춰 놓여요).
+  const read = gridReader({
+    xs: grid.xs, zs: grid.zs, index: grid.index, rings: O.rings, segments: O.segments, r0: 6, radius: O.radius,
+    y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6],
+  });
   let ferry = null;
   try {
-    const read = gridReader({
-      xs: grid.xs, zs: grid.zs, index: grid.index, rings: O.rings, segments: O.segments, r0: 6, radius: O.radius,
-      y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6],
-    });
     const waterAt = (x, z) => groundY + (model.sample(x, z).surface - siteH) - curvatureDrop(Math.hypot(x, z));
     ferry = createFerry(ctx, { material: shading.facade, foam: shading.foam, terrainAt, waterAt, wetAt: (x, z) => !dryAt(x, z), read });
     if (ferry) {
@@ -177,6 +180,42 @@ export function create(ctx) {
   } catch (e) {
     console.warn('건물 겉을 만들지 못했어요:', e);
   }
+  // ── 흙길과 가로등(2026-12-16): 사용자가 지도에 그린 길을 그려진 땅 위에 띠로 얹고, 약 9 m마다 등을 세워요.
+  let lanes = null, lamps = null;
+  try {
+    lanes = createLanes(ctx, { O, read, material: shading.lane });
+    if (lanes) {
+      group.add(lanes.object3d);
+      const inPoly = (poly, x, z) => {
+        let inside = false;
+        for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+          const [xi, zi] = poly[i], [xj, zj] = poly[j];
+          if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+        }
+        return inside;
+      };
+      const rects = [...(stairwell ? [stairwell.solid] : []), ...(ferry?.solids ?? [])];
+      const pad = 0.35;
+      const blocked = (x, z) =>
+        rects.some((r) => x > r.x0 - pad && x < r.x1 + pad && z > r.z0 - pad && z < r.z1 + pad) ||
+        (building?.footprint && [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]].some(([dx, dz]) => inPoly(building.footprint, x + dx, z + dz)));
+      const LL = O.lanes.lamps;
+      const spots = lampSpots(lanes.lines, read, LL, { blocked, onLane: lanes.index.edge });
+      shading.pool.uniforms.uPoolColor.value.setRGB(LL.light[0] * LL.strength, LL.light[1] * LL.strength, LL.light[2] * LL.strength);
+      lamps = createLamps(ctx, { spots, L: LL, material: shading.facade, glow: shading.pool, read, lift: O.lanes.lift });
+      // 시험과 진단에서 길과 등의 자리를 볼 수 있게 내놓아요.
+      ctx.lanes = { lines: lanes.lines, lamps: lamps?.spots ?? [], edge: lanes.index.edge };
+      if (lamps) {
+        group.add(lamps.object3d);
+        // 걸어 다닐 수 있는 곳의 기둥에는 부딪혀요.
+        lamps.solids.forEach((s, i) => {
+          if (Math.hypot(s.x, s.z) < O.walkRadius + 5) ctx.collision?.setDynamic?.(`lamp:${i}`, { type: 'circle', x: s.x, z: s.z, radius: s.radius });
+        });
+      }
+    }
+  } catch (e) {
+    console.warn('흙길과 가로등을 만들지 못했어요:', e);
+  }
   // ── 대형마트(겉모습만). 멀리 있어서 화면에 그려진 땅 그물눈 위에 앉혀요.
   const meshInfo = { xs: grid.xs, zs: grid.zs, index: grid.index, y: (i) => pos[i * 3 + 1], depth: (i) => info[i * 6] };
   let mart = null;
@@ -198,7 +237,10 @@ export function create(ctx) {
   try {
     const places = mart ? [{ name: O.mart.name ?? O.mart.sign, footprint: mart.footprint, center: mart.center }] : [];
     if (flag) places.push({ name: '태극기', kind: 'flag', center: flag.at });
-    ctx.map = createMap(ctx, { model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places });
+    ctx.map = createMap(ctx, {
+      model, O, site: SITE, footprint: building?.footprint ?? null, stairwell: stairwell?.solid ?? null, places,
+      lanes: lanes?.lines ?? [], lamps: lamps?.spots ?? [],
+    });
   } catch (e) {
     console.warn('지도를 만들지 못했어요:', e);
   }
@@ -218,7 +260,12 @@ export function create(ctx) {
   // ── 가까운 나무
   let trees = null;
   try {
-    trees = createTrees(ctx, { model, groundY, siteH, shading, clear: mart ? [mart.clearRect] : [] });
+    const keepTrees = O.lanes?.keepTrees ?? 1.2;
+    trees = createTrees(ctx, {
+      model, groundY, siteH, shading, clear: mart ? [mart.clearRect] : [],
+      // 흙길 위와 길섶에는 나무가 서지 않아요(덤불은 길 위에만 없어요).
+      keepOff: lanes ? (x, z, bush) => lanes.index.edge(x, z) < (bush ? 0.3 : keepTrees) : null,
+    });
     if (trees) group.add(trees.object3d);
   } catch (e) {
     console.warn('나무를 만들지 못했어요:', e);

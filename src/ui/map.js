@@ -204,11 +204,20 @@ const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
  *   footprint?: number[][], stairwell?: {x0:number,x1:number,z0:number,z1:number},
  *   places?: { name: string, footprint: number[][], center: number[] }[] }} opts
  */
-export function createMap(ctx, { model, O, site, footprint = null, stairwell = null, places = [] }) {
+export function createMap(ctx, { model, O, site, footprint = null, stairwell = null, places = [], lanes = [], lamps = [] }) {
   if (typeof document === 'undefined' || ctx.params?.capture === true || ctx.params?.hud === false) return null;
   const doc = document;
   const feats = mapFeatures(O, site, model.shift);
   const F = O.ferry;
+  // 흙길(OUTSIDE.lanes): 가운데 선을 4 m쯤마다 솎아서 그려요(지도에서는 그만큼이면 충분해요).
+  const laneLines = lanes.map((l) => {
+    const pts = [];
+    let last = -Infinity;
+    l.pts.forEach((p, i) => {
+      if (p.s - last >= 4 || i === l.pts.length - 1) { pts.push([p.x, p.z]); last = p.s; }
+    });
+    return { width: l.width, pts };
+  });
 
   if (!doc.getElementById('room-map-style')) {
     const st = doc.createElement('style');
@@ -401,6 +410,27 @@ export function createMap(ctx, { model, O, site, footprint = null, stairwell = n
       g.lineWidth = pass[1];
       for (const r of feats.roads) {
         line(r.pts);
+        g.stroke();
+      }
+    }
+    // 흙길(집 앞 강변길 등)과 가로등. 길은 폭대로, 등은 가까이 확대했을 때만 작은 점으로 그려요.
+    for (const pass of [['rgba(110,86,58,0.8)', 1.2 * u], ['rgb(214,186,140)', 0]]) {
+      g.strokeStyle = pass[0];
+      for (const l of laneLines) {
+        g.lineWidth = Math.max(1.4 * u, l.width * pxm) + pass[1];
+        line(l.pts);
+        g.stroke();
+      }
+    }
+    if (pxm * 9 > 7 * u) {
+      const r = Math.max(1.6 * u, 0.35 * pxm);
+      for (const s of lamps) {
+        g.beginPath();
+        g.arc(X(s.x), Y(s.z), r, 0, Math.PI * 2);
+        g.fillStyle = 'rgb(255,214,120)';
+        g.fill();
+        g.lineWidth = 0.8 * u;
+        g.strokeStyle = 'rgba(90,70,40,0.9)';
         g.stroke();
       }
     }
