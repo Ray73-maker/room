@@ -872,6 +872,9 @@ export const OUTSIDE = {
     tier3: { r0: 4.7, r1: 4.3, height: 10 }, // 둥근 단
     lantern: { height: 5.5, ring: 3.7, columns: 8, column: 0.34, fire: 1.3 }, // 불 밝히는 정자: 기둥 고리, 가운데 불
     cap: { height: 3.0 }, // 뾰족 지붕(그 위는 꼭대기 장식)
+    // 꼭대기 태극기(2026-12-17, 사용자: 「꼭대기 태극기」). 뾰족 지붕 위 받침(0.7 m)에 깃대를 세워요.
+    // 깃대 끝은 물낯에서 128 m쯤이라 탑 높이(120 m)보다 8 m쯤 더 올라가요. 깃면은 가로:세로 3:2이고 남산 태극기와 같은 그림·펄럭임을 써요.
+    flag: { base: 0.7, pole: 11, poleBase: 0.2, poleTop: 0.12, width: 9, height: 6, drop: 0.4, knob: 0.3, gain: 1.6 },
     stone: 0xe4dbc6, trim: 0xcdc3ab, rock: 0x8b8578, roof: 0x5c8a80, dark: 0x2a2b2c,
     beam: { length: 260, radius: 9, period: 18, strength: 0.17 },
     // 탑 안(2026-12-17, 사용자: 「탑 위까지 올라가기」): 첫째 단 안은 가운데 돌기둥을 네모나게 감아 오르는 비탈길이에요

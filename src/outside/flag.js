@@ -173,6 +173,58 @@ void main() {
   #include <colorspace_fragment>
 }`;
 
+// 깃면 그림은 한 번만 그려서 남산과 등대의 태극기가 같이 써요(아이패드의 그림 기억 자리를 아껴요).
+let sharedMap = null;
+function taegukMap() {
+  if (!sharedMap) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1536;
+    canvas.height = 1024;
+    drawTaegukgi(canvas);
+    sharedMap = new CanvasTexture(canvas);
+    sharedMap.colorSpace = SRGBColorSpace;
+    sharedMap.anisotropy = 8;
+  }
+  return sharedMap;
+}
+
+/**
+ * 펄럭이는 태극기 깃면 한 장이에요. 깃대 쪽 위 모서리가 원점이고 +X 쪽으로 날려요.
+ * @param {object} shading
+ * @param {{ width: number, height: number, floodAt: Vector3, gain?: number, segments?: [number, number] }} opts
+ *   floodAt: 밤 조명이 놓인 자리(장면 좌표). gain: 땅 위 10 m 바람을 깃발 높이의 바람으로 키우는 배수.
+ */
+export function createFlagCloth(shading, { width, height, floodAt, gain = 2, segments = [72, 40] }) {
+  const material = new ShaderMaterial({
+    uniforms: {
+      ...shading.uniforms,
+      uMap: { value: taegukMap() },
+      uWave: { value: 0.5 },
+      uSize: { value: new Vector2(width, height) },
+      uFlood: { value: 0 },
+      uFloodAt: { value: floodAt },
+    },
+    vertexShader: FLAG_VERT,
+    fragmentShader: FLAG_FRAG,
+    side: DoubleSide,
+  });
+  const geo = new PlaneGeometry(width, height, segments[0], segments[1]);
+  geo.translate(width / 2, -height / 2, 0); // 깃대 쪽 위 모서리가 원점
+  const mesh = new Mesh(geo, material);
+  mesh.frustumCulled = false; // 물결로 모양이 바뀌어서 상자 검사로 빼지 않아요
+  // 높은 곳은 바람이 세서 늘 조금은 펄럭여요.
+  const wind = (v) => Math.max(0.25, Math.min(1, 0.15 + (v * gain) / 14));
+  return {
+    mesh,
+    material,
+    /** @param {number} windSpeed 땅 위 10 m 바람(m/s) */
+    update(windSpeed) {
+      material.uniforms.uWave.value += (wind(windSpeed ?? 4) - material.uniforms.uWave.value) * 0.02;
+      material.uniforms.uFlood.value = shading.facade.uniforms.uLampOn.value;
+    },
+  };
+}
+
 /**
  * @param {object} ctx
  * @param {{ model: object, groundY: number, siteH: number, shading: object, mesh?: object }} opts
@@ -253,44 +305,22 @@ export function createFlag(ctx, { model, groundY, siteH, shading, mesh = null })
   group.add(pole);
 
   // ── 깃면
-  const canvas = document.createElement('canvas');
-  canvas.width = 1536;
-  canvas.height = 1024;
-  drawTaegukgi(canvas);
-  const map = new CanvasTexture(canvas);
-  map.colorSpace = SRGBColorSpace;
-  map.anisotropy = 8;
-  const u = shading.uniforms;
-  const material = new ShaderMaterial({
-    uniforms: {
-      ...u,
-      uMap: { value: map },
-      uWave: { value: 0.5 },
-      uSize: { value: new Vector2(F.width, F.height) },
-      uFlood: { value: 0 },
-      uFloodAt: { value: new Vector3(x, hi + 1, z + Math.max(6, F.width * 0.3)) },
-    },
-    vertexShader: FLAG_VERT,
-    fragmentShader: FLAG_FRAG,
-    side: DoubleSide,
+  // 날씨의 바람은 땅 위 10 m 값이에요. 깃발 높이(해발 350 m쯤)는 두 배쯤 세요.
+  const flag = createFlagCloth(shading, {
+    width: F.width, height: F.height, gain: 2,
+    floodAt: new Vector3(x, hi + 1, z + Math.max(6, F.width * 0.3)),
   });
-  const geo = new PlaneGeometry(F.width, F.height, 72, 40);
-  geo.translate(F.width / 2, -F.height / 2, 0); // 깃대 쪽 위 모서리가 원점
-  const cloth = new Mesh(geo, material);
+  const cloth = flag.mesh;
   cloth.name = 'outside-flag-cloth';
   cloth.position.set(x + F.poleTop + 0.15, top - Math.max(0.6, F.poleHeight * 0.015), z);
-  cloth.frustumCulled = false; // 물결로 모양이 바뀌어서 상자 검사로 빼지 않아요
   group.add(cloth);
 
-  // 날씨의 바람은 땅 위 10 m 값이에요. 깃발 높이(해발 350 m쯤)는 두 배쯤 세서, 늘 조금은 펄럭여요.
-  const wind = (v) => Math.max(0.25, Math.min(1, 0.15 + (v * 2) / 14));
   return {
     object3d: group,
     at: [x, z],
     top,
     update() {
-      material.uniforms.uWave.value += (wind(ctx.weather?.windSpeed ?? 4) - material.uniforms.uWave.value) * 0.02;
-      material.uniforms.uFlood.value = shading.facade.uniforms.uLampOn.value;
+      flag.update(ctx.weather?.windSpeed);
     },
   };
 }

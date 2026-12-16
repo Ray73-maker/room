@@ -28,6 +28,19 @@ test('등대는 사용자가 고른 방위의 강 한가운데에 있어요', ()
   assert.ok(site.distance - plan.reach > O.walkRadius + 50);
 });
 
+test('꼭대기 깃대에 가로:세로 3:2 태극기가 지붕 위로 떠서 달려요', () => {
+  const y = plan.y, F = T.flag;
+  assert.ok(F, '깃발 값이 없음');
+  assert.ok(Math.abs(F.width / F.height - 1.5) < 1e-9, '국기 비율 3:2');
+  // 깃대는 뾰족 지붕 끝의 받침에서 시작해 탑 높이 위로 솟아요.
+  assert.ok(y.poleBase > y.cap && y.poleTop > y.top, `깃대 ${y.poleBase}~${y.poleTop}`);
+  assert.ok(y.flagTop < y.poleTop && y.flagTop - y.flagBottom === F.height);
+  // 바람이 약해 깃면 끝이 처져도(세로의 9%) 지붕 끝에 닿지 않아요.
+  assert.ok(y.flagBottom - 0.09 * F.height > y.cap + 2, `깃면 아래 ${y.flagBottom}, 지붕 끝 ${y.cap}`);
+  // 탑에 견주어 지나치게 크지 않아요(사용자가 남산의 처음 태극기를 「너무 많이 커요」라고 했어요).
+  assert.ok(F.width <= T.tier3.r1 * 2 + 2 && y.poleTop - y.top <= 12);
+});
+
 test('탑은 네모·팔각·둥근 세 단이고 꼭대기까지 120 m예요', () => {
   const y = plan.y;
   assert.equal(T.height, 120);

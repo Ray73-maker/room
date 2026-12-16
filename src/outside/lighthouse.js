@@ -6,9 +6,10 @@
 // 모두 코드로 만든 모양이에요(내려받은 모형·그림 없음).
 import {
   AdditiveBlending, BoxGeometry, BufferAttribute, BufferGeometry, CanvasTexture, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, Matrix4, Mesh,
-  MeshBasicMaterial, Sprite, SpriteMaterial, Vector3,
+  MeshBasicMaterial, SphereGeometry, Sprite, SpriteMaterial, Vector3,
 } from 'three';
 import { createBlocks, look, MAT } from './blocks.js';
+import { createFlagCloth } from './flag.js';
 
 const TAU = Math.PI * 2;
 
@@ -110,6 +111,13 @@ export function lighthousePlan(O, site) {
   y.lantern = y.tier3 + T.lantern.height;
   y.cap = y.lantern + T.cap.height;
   y.top = T.height;
+  // 꼭대기 깃대: 지붕 끝의 받침 위에 서요. 깃면은 깃대 끝에서 조금 내려 달아요.
+  if (T.flag) {
+    y.poleBase = y.cap + T.flag.base;
+    y.poleTop = y.poleBase + T.flag.pole;
+    y.flagTop = y.poleTop - T.flag.drop;
+    y.flagBottom = y.flagTop - T.flag.height;
+  }
 
   // 디딜 수 있는 곳의 높이. 벽·난간·탑 몸통 자리는 사람 반지름만큼 여유를 두고 비워요(벽에 얼굴을 묻지 않게).
   const PAD = 0.3, sw = P.stair.width / 2;
@@ -531,11 +539,21 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
     const cone = new ConeGeometry(T3.r1 + 0.7, Y.cap - fy1, 28);
     k.geo(cone, at(0, (fy1 + Y.cap) / 2, 0), roof);
     cone.dispose();
-    // 꼭대기 장식: 받침 위의 둥근 구슬과 뾰족한 창끝
-    drum(0.5, 0.38, Y.cap - 0.25, Y.cap + 0.7, bronze, 12);
-    const spike = new ConeGeometry(0.3, Y.top - (Y.cap + 0.7), 10);
-    k.geo(spike, at(0, (Y.cap + 0.7 + Y.top) / 2, 0), bronze);
-    spike.dispose();
+    if (T.flag) {
+      // 꼭대기 깃대: 받침 위에 가늘어지는 깃대와 금빛 깃봉
+      const F = T.flag;
+      drum(0.5, 0.38, Y.cap - 0.25, Y.poleBase, bronze, 12);
+      drum(F.poleBase, F.poleTop, Y.poleBase, Y.poleTop, look(MAT.metal, 0xd9dcdf), 12);
+      const knob = new SphereGeometry(F.knob, 14, 10);
+      k.geo(knob, at(0, Y.poleTop + F.knob * 0.7, 0), look(MAT.metal, 0xc9a24a));
+      knob.dispose();
+    } else {
+      // 꼭대기 장식: 받침 위의 둥근 구슬과 뾰족한 창끝
+      drum(0.5, 0.38, Y.cap - 0.25, Y.cap + 0.7, bronze, 12);
+      const spike = new ConeGeometry(0.3, Y.top - (Y.cap + 0.7), 10);
+      k.geo(spike, at(0, (Y.cap + 0.7 + Y.top) / 2, 0), bronze);
+      spike.dispose();
+    }
   }
 
   const body = new Mesh(k.build(), shading.facade);
@@ -603,8 +621,24 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
   }
 
   const lampWorld = new Vector3(site.x, water + lampY, site.z);
+
+  // ── 꼭대기 태극기. 남산 태극기처럼 늘 동쪽으로 날려요(섬이 돌아앉은 만큼 되돌려 놓아요). 밤에는 아래 정자의 불빛을 받아요.
+  let flag = null;
+  if (T.flag) {
+    const F = T.flag;
+    flag = createFlagCloth(shading, { width: F.width, height: F.height, gain: F.gain, floodAt: lampWorld, segments: [48, 28] });
+    flag.mesh.name = 'lighthouse-flag';
+    const holder = new Group();
+    holder.position.set(0, Y.flagTop, 0);
+    holder.rotation.y = -plan.yaw;
+    flag.mesh.position.set(F.poleTop + 0.06, 0, 0);
+    holder.add(flag.mesh);
+    group.add(holder);
+  }
+
   let angle = 0;
   function update(dt) {
+    flag?.update(ctx.weather?.windSpeed);
     const on = shading.facade.uniforms.uLampOn?.value ?? 0;
     angle = (angle + (dt * TAU) / BM.period) % TAU;
     beams.rotation.y = angle;
@@ -635,6 +669,7 @@ export function createLighthouse(ctx, { O, site, water, shading }) {
   };
   const api = {
     name: T.name, site, water, plan, height: Y.top, top: water + Y.top, lamp: [lampWorld.x, lampWorld.y, lampWorld.z],
+    flag: T.flag ? { width: T.flag.width, height: T.flag.height, top: water + Y.flagTop, poleTop: water + Y.poleTop } : null,
     standAt, blocks, quay: plan.quay, beam: () => ({ angle, on: beams.visible, opacity: beamMat.opacity }),
   };
   // 계단 머리 두 화로의 불빛(가까이 가면 돌을 따뜻하게 비춰요)

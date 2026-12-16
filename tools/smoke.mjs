@@ -590,11 +590,20 @@ try {
     const [x, z] = L.plan.toWorld(Q.width / 2 + 1.05, Q.at + Q.length - 4); // 선창 옆에 나란히(이물이 섬 쪽)
     const moved = c.boat.moveTo(x, z, L.plan.yaw, 'home');
     return { intoIsland, intoPlaza, moved, d: Math.hypot(L.site.x, L.site.z), az: ((Math.atan2(L.site.x, -L.site.z) * 180) / Math.PI + 360) % 360,
+      flag: (() => {
+        const m = c.scene.getObjectByName('lighthouse-flag');
+        if (!m || !L.flag) return null;
+        m.updateWorldMatrix(true, false);
+        const e = m.matrixWorld.elements;
+        return { y: e[13] - L.water, east: e[0], south: e[2], ratio: L.flag.width / L.flag.height, visible: m.visible };
+      })(),
       height: L.top - L.water, bank: L.site.bank, water: L.water, roofY: L.water + L.plan.y.tier1, quayY: L.water + Q.top, plazaY: L.water + L.plan.y.plaza, terraceY: L.water + L.plan.y.terrace };
   });
   if (lh) {
     check('등대가 정남쪽 500 m 강 한가운데에 서 있음(높이 120 m)', Math.abs(lh.d - 500) < 70 && Math.abs(lh.az - 184) < 1 && Math.abs(lh.height - 120) < 0.01 && lh.bank > 250,
       `${lh.d.toFixed(0)} m · 방위 ${lh.az.toFixed(0)}° · 기슭까지 ${lh.bank} m`);
+    check('등대 꼭대기에 3:2 태극기가 동쪽으로 날림', !!lh.flag && lh.flag.visible && lh.flag.y > 120 && lh.flag.east > 0.999 && Math.abs(lh.flag.south) < 0.01 && Math.abs(lh.flag.ratio - 1.5) < 1e-9,
+      lh.flag ? `물낯에서 ${lh.flag.y.toFixed(1)} m` : '깃면 없음');
     check('배가 등대 섬으로는 들어가지 못하고 선창 옆에는 댐', !lh.intoIsland && !lh.intoPlaza && lh.moved);
     await sleep(600);
     await frames(page, 4);
