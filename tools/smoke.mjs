@@ -299,6 +299,11 @@ try {
       const lit = await until(page, (k) => window.__room.state.get(`bath.${k}.light`) === true, id, 5000);
       const level = await until(page, (k) => window.__room.bath.floors[k].lampLevel() > 0.99, id, 5000);
       check(`${name} 화장실 스위치로 불을 켬`, lit && level);
+      // 문 밖 스위치(방·빈 집 쪽 벽)로 같은 불을 꺼요.
+      await setPose(page, { x: (id === '1f' ? -2.56 : -2.94) + 0.4, z: a0 - 0.14, yaw: Math.PI / 2, pitch: -0.77, feet: y });
+      await frames(page, 4);
+      await page.keyboard.press('KeyE');
+      check(`${name} 화장실 문 밖 스위치로 불을 끔`, await until(page, (k) => window.__room.state.get(`bath.${k}.light`) === false, id, 5000));
     }
   } else check('화장실이 있음', false);
   // ── 주방·난방과 냉방(2026-12-16): 주방 앞에서 멈추고, 보일러 조절기와 에어컨을 눌러 켜요.

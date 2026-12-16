@@ -389,6 +389,9 @@ export const CLIMATE = {
 export const SWITCHES = [
   { id: 'sw-desk', light: 'desk-ceiling', room: 'desk', x: 1.66, y: 1.2, z: 0, face: [0, 0, 1] },
   { id: 'sw-bed', light: 'bed-ceiling', room: 'bed', x: B.x1, y: 1.2, z: 2.705, face: [-1, 0, 0] },
+  // 화장실 불(2026-12-16, 사용자 요청 「화장실 전등을 넣으세요」): 한국 욕실처럼 문 밖, 침대 방 서쪽 벽의 거울과 화장실 문 사이.
+  // light 대신 key로 상태 값을 바로 가리켜요(등은 src/outside/bath.js가 그려요). 1·2층 문 밖 스위치는 bath.js가 만들어요.
+  { id: 'sw-bath', key: 'bath.3f.light', label: '화장실 불', room: 'bed', x: B.x0, y: 1.2, z: 3.66, face: [1, 0, 0] },
 ];
 
 /** 콘센트. 높이는 바닥에서 가운데까지. */
@@ -550,9 +553,11 @@ export const BUILDING = {
     door: { jamb: 0.04, thickness: 0.036, head: 2.1, openDeg: 90 }, // 2·3층 문 자리는 DOORS의 'bath'와 같아요
     groundDoor: { a0: 3.45, a1: 4.25 }, // 1층 문 자리(1층 빈 집 서쪽 벽, z)
     window: { a0: 3.25, a1: 3.85, y0: 1.75, y1: 2.05 }, // 서쪽 벽 높은 곳 작은 불투명 창(그 층 바닥에서 잰 높이)
-    lamp: { size: 0.3, radius: 5 }, // 천장 등(빛깔은 빈 집과 같아요)
+    lamp: { size: 0.3, radius: 5, drop: 0.06 }, // 천장 등: 볼록한 둥근 욕실등의 지름·빛이 닿는 거리·갓이 내려온 깊이(빛깔은 빈 집과 같아요)
+    vanity: { h: 0.05, depth: 0.05 }, // 거울 위 가로 등: 높이·나온 깊이(천장 등과 함께 켜져요)
+    doorSpill: { sky: 0.3, lamp: 0.22, radius: 3.5 }, // 열린 문으로 옆방 빛이 드는 정도: 낮빛(하늘빛에 견준 밝기)·옆방 등빛(천장 등에 견준 세기)·닿는 거리
     sky: 0.45, // 불투명 유리로 드는 하늘빛 정도(맑은 창 0.9)
-    switchAt: 0.14, // 스위치: 문 북쪽 문틀에서 이만큼 북쪽, 화장실 안쪽 벽
+    switchAt: 0.14, // 스위치: 문 북쪽 문틀에서 이만큼 북쪽. 화장실 안쪽 벽과 문 밖 벽 두 곳(같은 불을 켜고 꺼요)
   },
 };
 

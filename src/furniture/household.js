@@ -78,10 +78,13 @@ export function create(ctx) {
   const sw = box(g, T.x1 - 0.035, T.x1 - 0.012, 0.04, 0.046, T.z0 + 0.012, T.z1 - 0.012, new MeshStandardMaterial({ color: 0xc8352c, emissive: 0x501010, roughness: 0.4 }), { cast: false });
   sw.name = '멀티탭 스위치';
   // 전선: 동쪽 벽까지, 벽을 따라 남쪽 콘센트 아래까지, 그리고 콘센트로 올라가요.
-  const cz = (T.z0 + T.z1) / 2, wx = T.wallX - 0.012;
-  box(g, T.x1, T.wallX - 0.004, 0.0, 0.008, cz - 0.004, cz + 0.004, dark, { cast: false });
+  // 걸레받이(두께 1.2 cm, 높이 7 cm) 속에 묻히지 않게 그 앞 바닥으로 가고, 걸레받이 위에서 벽에 붙어 올라가요.
+  const cz = (T.z0 + T.z1) / 2, wx = T.wallX - 0.024, top = 0.079;
+  box(g, T.x1, wx + 0.008, 0.0, 0.008, cz - 0.004, cz + 0.004, dark, { cast: false });
   box(g, wx, wx + 0.008, 0.0, 0.008, cz - 0.004, T.plugZ + 0.004, dark, { cast: false });
-  box(g, wx, wx + 0.008, 0.0, T.plugY - 0.02, T.plugZ - 0.004, T.plugZ + 0.004, dark, { cast: false });
+  box(g, wx, wx + 0.008, 0.0, top, T.plugZ - 0.004, T.plugZ + 0.004, dark, { cast: false });
+  box(g, wx, T.wallX - 0.001, top - 0.008, top, T.plugZ - 0.004, T.plugZ + 0.004, dark, { cast: false });
+  box(g, T.wallX - 0.009, T.wallX - 0.001, top, T.plugY - 0.02, T.plugZ - 0.004, T.plugZ + 0.004, dark, { cast: false });
 
   // ── 와이파이 공유기(책장 위): 몸통, 세운 안테나 둘, 초록 불
   const W = H.router;

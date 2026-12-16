@@ -50,13 +50,14 @@ export function create(ctx) {
     // 위치 표시등: 실제 스위치처럼, 등이 꺼져 있을 때만 작은 불빛이 켜져요(불 꺼진 밤에 스위치를 찾는 표시).
     const led = ctx.materials.clone('switchLed');
     box(node, -0.004, 0.004, -0.05, -0.04, 0.008, 0.0095, led, { cast: false, moving: true });
-    const key = `light.${sw.light}.on`;
+    const key = sw.key ?? `light.${sw.light}.on`; // key가 있으면 그 상태 값을 바로 켜고 꺼요(화장실 불)
+    const what = sw.label ?? '불';
     const apply = (on) => { rocker.rotation.x = on ? -0.14 : 0.14; led.emissiveIntensity = on ? 0 : 0.7; };
     apply(ctx.state.get(key));
     ctx.state.on(key, apply);
     ctx.interact.add(node, {
       id: sw.id,
-      label: () => (ctx.state.get(key) ? '불 끄기' : '불 켜기'),
+      label: () => (ctx.state.get(key) ? `${what} 끄기` : `${what} 켜기`),
       // 반사광은 basic.js가 등이 켜지고 꺼지는 것을 보고 처음부터 다시 계산해요.
     onUse: () => ctx.state.set(key, !ctx.state.get(key)),
     });

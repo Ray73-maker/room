@@ -23,7 +23,8 @@ export function create(ctx) {
   // ── 아래 몸통: 걸레받이 자리(들어간 짙은 판)와 몸통, 개수대 쪽 문짝 두 짝
   const [wx0, wx1] = k.washer;
   box(g, wx1, k.x1, 0, toe, k.z0, body - 0.06, white);
-  box(g, wx1 + 0.002, k.x1 - 0.002, 0, toe, body - 0.065, body - 0.06, dark, { cast: false });
+  // 짙은 걸레받이 판은 흰 받침보다 5 mm 앞으로 나와요(같은 면에 겹치면 빗금 무늬가 생겨요).
+  box(g, wx1 + 0.002, k.x1 - 0.002, 0, toe - 0.002, body - 0.06, body - 0.055, dark, { cast: false });
   box(g, wx1, k.x1, toe, baseTop, k.z0, body, white);
   const doors = [[wx1, (wx1 + k.x1) / 2], [(wx1 + k.x1) / 2, k.x1]];
   for (const [a, b] of doors) {
@@ -98,13 +99,14 @@ export function create(ctx) {
 
   // ── 냉장고(동쪽 끝): 은회색 몸통, 위 냉동칸·아래 냉장칸 문과 세로 손잡이
   const fz1 = f.z1;
-  box(g, f.x0 + 0.005, f.x1 - 0.005, 0, f.body, f.z0, fz1 - 0.04, appliance, { r: 0.01 });
+  // 벽·수납장과는 1~2 cm 띄워요(틈이 너무 얇으면 그림자가 점선처럼 깨져 보여요).
+  box(g, f.x0 + 0.012, f.x1 - 0.02, 0, f.body, f.z0 + 0.02, fz1 - 0.04, appliance, { r: 0.01 });
   const split = f.body * 0.68;
-  box(g, f.x0 + 0.008, f.x1 - 0.008, 0.06, split - 0.004, fz1 - 0.04, fz1, appliance, { r: 0.01 });
-  box(g, f.x0 + 0.008, f.x1 - 0.008, split + 0.004, f.body - 0.006, fz1 - 0.04, fz1, appliance, { r: 0.01 });
-  box(g, f.x0 + 0.04, f.x1 - 0.04, 0.005, 0.06, fz1 - 0.06, fz1 - 0.04, dark, { cast: false });
+  box(g, f.x0 + 0.014, f.x1 - 0.022, 0.06, split - 0.004, fz1 - 0.04, fz1, appliance, { r: 0.01 });
+  box(g, f.x0 + 0.014, f.x1 - 0.022, split + 0.004, f.body - 0.006, fz1 - 0.04, fz1, appliance, { r: 0.01 });
+  box(g, f.x0 + 0.04, f.x1 - 0.05, 0.005, 0.055, fz1 - 0.045, fz1 - 0.034, dark, { cast: false });
   for (const [y0, y1] of [[split - 0.45, split - 0.05], [split + 0.05, split + 0.33]]) {
-    box(g, f.x0 + 0.04, f.x0 + 0.06, y0, y1, fz1, fz1 + 0.03, steel, { r: 0.008 });
+    box(g, f.x0 + 0.045, f.x0 + 0.065, y0, y1, fz1, fz1 + 0.03, steel, { r: 0.008 });
   }
 
   // ── 전자레인지(냉장고 위): 몸통, 짙은 문 유리, 오른쪽 조작판

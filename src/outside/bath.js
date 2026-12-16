@@ -38,11 +38,11 @@ export function bathPlan(L) {
   const R = L.ROOMS.bed;
   const floors = [
     { id: '3f', name: '3층', y: 0, ceil: L.CEILING_H, x1: I.x1, sideX: R.x0, a0: door.a0, a1: door.a1,
-      band: { above: B.second / 2 }, doorKey: `door.${door.id}.open`, lightKey: 'bath.3f.light', side: 'room' },
+      band: { above: B.second / 2 }, doorKey: `door.${door.id}.open`, lightKey: 'bath.3f.light', sideLightKey: 'light.bed-ceiling.on', side: 'room' },
     { id: '2f', name: '2층', y: B.second, ceil: B.second + U.ceiling, x1: I.x1, sideX: R.x0, a0: door.a0, a1: door.a1,
-      band: { above: half, below: B.second / 2 }, doorKey: 'bath.2f.door.open', lightKey: 'bath.2f.light', side: '2f' },
+      band: { above: half, below: B.second / 2 }, doorKey: 'bath.2f.door.open', lightKey: 'bath.2f.light', sideLightKey: 'unit.2f.light.bed', side: '2f' },
     { id: '1f', name: '1층', y: B.ground, ceil: ln.soffit, x1: ln.gx0 - BB.groundEast, sideX: ln.gx0, a0: BB.groundDoor.a0, a1: BB.groundDoor.a1,
-      band: { below: half }, doorKey: 'bath.1f.door.open', lightKey: 'bath.1f.light', side: '1f' },
+      band: { below: half }, doorKey: 'bath.1f.door.open', lightKey: 'bath.1f.light', sideLightKey: 'unit.1f.light.hall', side: '1f' },
   ];
   const j = BB.door.jamb;
   for (const F of floors) {
@@ -203,14 +203,18 @@ export function createBath(ctx, { room, facade, sides = {} }) {
       node.add(sill);
     }
 
-    // ── 걸레받이 대신 바닥 타일과 벽 타일이 만나요. 천장 등(작은 네모 판)
-    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2 + 0.2, S = BB.lamp.size / 2;
-    k.box(cx - S, cx + S, ceil - 0.03, ceil, cz - S, cz + S, (nx, ny) => (ny < -0.5 ? null : trim));
-    k.box(cx - S + 0.015, cx + S - 0.015, ceil - 0.032, ceil - 0.02, cz - S + 0.015, cz + S - 0.015, lampLook);
-    k.box(cx - S, cx + S, ceil - 0.03, ceil - 0.028, cz - S, cz - S + 0.015, trim);
-    k.box(cx - S, cx + S, ceil - 0.03, ceil - 0.028, cz + S - 0.015, cz + S, trim);
-    k.box(cx - S, cx - S + 0.015, ceil - 0.03, ceil - 0.028, cz - S, cz + S, trim);
-    k.box(cx + S - 0.015, cx + S, ceil - 0.03, ceil - 0.028, cz - S, cz + S, trim);
+    // ── 걸레받이 대신 바닥 타일과 벽 타일이 만나요.
+    // 천장 등: 볼록한 둥근 욕실등(회색 받침 테와 우윳빛 갓). 납작한 흰 판은 꺼져 있으면 흰 천장에 묻혀 안 보였어요(2026-12-16).
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2 + 0.2, S = BB.lamp.size / 2, drop = BB.lamp.drop;
+    {
+      const fitting = look(MAT.metal, 0x9a9da0, true);
+      const ring = new CylinderGeometry(S, S, 0.018, 40);
+      k.geo(ring, new Matrix4().makeTranslation(cx, ceil - 0.009, cz), fitting);
+      ring.dispose();
+      const shade = new CylinderGeometry(S * 0.9, S * 0.6, drop, 40);
+      k.geo(shade, new Matrix4().makeTranslation(cx, ceil - 0.018 - drop / 2, cz), lampLook);
+      shade.dispose();
+    }
 
     // ── 환풍기(샤워 자리 위 천장): 흰 틀과 짙은 살
     const fx = x0 + 0.75, fz = z0 + 0.35;
@@ -276,6 +280,10 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     k.box(x0 + cd - 0.003, x0 + cd, cab1 - 0.012, cab1, s.z0, s.z1, trim);
     k.box(x0 + cd - 0.003, x0 + cd, cab0, cab1, s.z0, s.z0 + 0.012, trim);
     k.box(x0 + cd - 0.003, x0 + cd, cab0, cab1, s.z1 - 0.012, s.z1, trim);
+    // 거울 위 가로 등: 천장 등과 함께 켜져 얼굴 쪽을 비춰요.
+    const VL = BB.vanity, vy = cab1 + 0.05;
+    k.box(x0, x0 + VL.depth, vy, vy + VL.h, s.z0 + 0.04, s.z1 - 0.04, look(MAT.metal, 0x9a9da0, true));
+    k.box(x0 + VL.depth, x0 + VL.depth + 0.014, vy + 0.006, vy + VL.h - 0.006, s.z0 + 0.05, s.z1 - 0.05, lampLook);
 
     const body = new Mesh(k.build(), material);
     body.name = `${F.name} 화장실 안`;
@@ -364,9 +372,9 @@ export function createBath(ctx, { room, facade, sides = {} }) {
       place(tNow === target);
     });
 
-    // ── 스위치: 화장실 안, 문 북쪽 옆 벽
-    {
-      const sw = { x: x1, y: F.y + 1.2, z: F.a0 - BB.switchAt, face: [-1, 0, 0] };
+    // ── 스위치: 화장실 안 문 옆 벽, 그리고 문 밖 벽(한국 욕실처럼). 둘 다 같은 불을 켜고 꺼요.
+    // 3층의 문 밖 스위치는 방의 스위치 목록(SWITCHES의 'sw-bath')이 방 재질로 만들고, 1·2층은 여기서 빈 집 재질로 만들어요.
+    const addSwitch = (sw, mat, id, what) => {
       const holder = new Group();
       holder.name = '화장실 스위치';
       const m = new Matrix4().makeRotationY(Math.atan2(sw.face[0], sw.face[2])).setPosition(sw.x, sw.y, sw.z);
@@ -375,7 +383,7 @@ export function createBath(ctx, { room, facade, sides = {} }) {
         make(b);
         const g = b.build();
         g.applyMatrix4(m);
-        return new Mesh(g, material);
+        return new Mesh(g, mat);
       };
       const boxGeo = (bx0, bx1, by0, by1, bz0, bz1, rx = 0) => {
         const g = new BoxGeometry(bx1 - bx0, by1 - by0, bz1 - bz0);
@@ -394,12 +402,14 @@ export function createBath(ctx, { room, facade, sides = {} }) {
       apply(ctx.state?.get(F.lightKey));
       ctx.state?.on(F.lightKey, apply);
       ctx.interact?.add(holder, {
-        id: `bath.${F.id}.switch`,
-        label: () => (ctx.state.get(F.lightKey) ? '불 끄기' : '불 켜기'),
+        id,
+        label: () => (ctx.state.get(F.lightKey) ? `${what} 끄기` : `${what} 켜기`),
         onUse: () => ctx.state.set(F.lightKey, !ctx.state.get(F.lightKey)),
       });
       node.add(holder);
-    }
+    };
+    addSwitch({ x: x1, y: F.y + 1.2, z: F.a0 - BB.switchAt, face: [-1, 0, 0] }, material, `bath.${F.id}.switch`, '불');
+    if (sideMat) addSwitch({ x: F.sideX, y: F.y + 1.2, z: F.a0 - BB.switchAt, face: [1, 0, 0] }, sideMat, `bath.${F.id}.switch.out`, '화장실 불');
 
     // ── 부딪힘(이 층 높이에서만)
     for (const s0 of F.shapes) {
@@ -412,21 +422,37 @@ export function createBath(ctx, { room, facade, sides = {} }) {
     un.uRoomBox.value[0].set(F.box.x0, F.box.x1, F.box.z0, F.box.z1);
     un.uRoomBox.value[1].set(1, -1, 1, -1);
     un.uDoorway.value.set(0, 0, 0, 0);
-    un.uLampPos.value[0].set(cx, ceil - 0.05, cz, BB.lamp.radius);
+    un.uLampPos.value[0].set(cx, ceil - 0.05 - drop, cz, BB.lamp.radius);
     un.uLampCol.value[0].set(...U.lamp.color, 0);
     un.uLampRoom.value[0] = 0;
-    for (let i = 1; i < un.uLampPos.value.length; i++) un.uLampPos.value[i].set(0, 0, 0, 0);
+    // 둘째 빛: 열린 문으로 옆방(침대 방·빈 집) 등빛이 새어 들어와요. 문이 열린 만큼, 옆방 등이 켜져 있을 때만 켜져요.
+    const DS = BB.doorSpill, doorZ = (F.a0 + F.a1) / 2;
+    const lamps = Math.min(2, un.uLampPos.value.length);
+    if (lamps > 1) {
+      un.uLampPos.value[1].set(x1 - 0.05, F.y + 1.7, doorZ, DS.radius);
+      un.uLampCol.value[1].set(U.lamp.color[0] * DS.lamp, U.lamp.color[1] * DS.lamp, U.lamp.color[2] * DS.lamp, 0);
+      un.uLampRoom.value[1] = 0;
+    }
+    for (let i = lamps; i < un.uLampPos.value.length; i++) un.uLampPos.value[i].set(0, 0, 0, 0);
     const hu = (W.a1 - W.a0) / 2, hv = (W.y1 - W.y0) / 2;
     un.uWinPos.value[0].set(x0, F.y + (W.y0 + W.y1) / 2, (W.a0 + W.a1) / 2, 4 * hu * hv);
     un.uWinNrm.value[0].set(1, 0, 0, BB.sky);
     un.uWinExt.value[0].set(hu, -1, 0, BB.wall);
-    for (let i = 1; i < un.uWinPos.value.length; i++) un.uWinPos.value[i].set(0, 0, 0, 0);
+    // 둘째 「창」: 열린 문. 낮에는 밝은 옆방의 빛이 문으로 들어와요(햇빛 자국은 없고, 문이 열린 만큼만).
+    // 이것이 없으면 불 꺼진 화장실이 한낮에도 문 밖에서 새까맣게 보여요(2026-12-16).
+    const dw = (F.a1 - F.a0) / 2 - j, dh = (BB.door.head - j) / 2;
+    un.uWinPos.value[1].set(x1, F.y + dh, doorZ, 4 * dw * dh);
+    un.uWinNrm.value[1].set(-1, 0, 0, 0);
+    un.uWinExt.value[1].set(dw, -1, 0, 0.2);
+    for (let i = 2; i < un.uWinPos.value.length; i++) un.uWinPos.value[i].set(0, 0, 0, 0);
     const area = 2 * (x1 - x0) * (z1 - z0) + 2 * ((x1 - x0) + (z1 - z0)) * (ceil - fy);
     let level = ctx.state?.get(F.lightKey) ? 1 : 0;
     updaters.push((dt) => {
       const target = ctx.state.get(F.lightKey) ? 1 : 0;
       if (level !== target) level = target > level ? Math.min(1, level + dt / 0.12) : Math.max(0, level - dt / 0.12);
       un.uLampCol.value[0].w = level;
+      if (lamps > 1) un.uLampCol.value[1].w = tNow * (ctx.state.get(F.sideLightKey) ? 1 : 0);
+      un.uWinNrm.value[1].w = DS.sky * tNow;
       const sun = un.uSunDir.value;
       const facing = Math.max(0, -sun.x); // 해가 창 바깥(서쪽)에 있는 정도
       un.uFill.value[0] = (U.bounce * 4 * hu * hv * BB.sky * facing) / area;
