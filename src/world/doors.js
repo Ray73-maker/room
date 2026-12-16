@@ -47,6 +47,9 @@ export function create(ctx) {
       }
     }
 
+    // 화장실 문은 방 쪽 문틀까지만 여기서 만들어요. 문짝과 화장실 쪽은 src/outside/bath.js가 화장실 빛으로 그려요.
+    if (d.kind === 'bath') continue;
+
     // 문짝은 경첩을 축으로 도는 묶음 안에 만들어요. 닫힌 문짝은 묶음의 +u 쪽으로 뻗어요.
     const hingeU = d.hingeAt === 'a0' ? d.a0 + j : d.a1 - j;
     const dirU = d.hingeAt === 'a0' ? 1 : -1;

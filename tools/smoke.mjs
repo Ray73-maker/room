@@ -278,6 +278,27 @@ try {
       check(`${name} 빈 집: 위층 가구에 막히지 않고 벽에서 멈춤`, pe.x > 3.3 && pe.x < 3.8 && Math.abs((await feetNow()) - y) < 0.05, `x=${pe.x.toFixed(2)} feet=${(await feetNow()).toFixed(2)}`);
     }
   } else check('1·2층 빈 집이 있음', false);
+  // ── 화장실(2026-12-16): 층마다 문을 열고 들어가 스위치로 불을 켜요. 바닥은 방보다 3 cm 낮아요.
+  if (await page.evaluate(() => !!window.__room.bath)) {
+    for (const [id, y, name, sx, x1, a0] of [['3f', 0, '3층', -2.75, -3.2, 3.8], ['2f', -2.66, '2층', -2.75, -3.2, 3.8], ['1f', -5.32, '1층', -2.32, -2.7, 3.45]]) {
+      await setPose(page, { x: sx, z: a0 + 0.4, yaw: Math.PI / 2, pitch: -0.1, feet: y });
+      await frames(page, 4);
+      await page.keyboard.press('KeyE');
+      const opened = await until(page, (k) => window.__room.bath.floors[k].doorT() > 0.99, id, 20000);
+      check(`${name} 화장실 문이 열림`, opened);
+      await page.keyboard.down('KeyW');
+      const went = await until(page, (lim) => window.__room.player.getPose().x < lim, x1 - 0.5, 30000);
+      await page.keyboard.up('KeyW');
+      const f = await feetNow();
+      check(`${name} 화장실에 걸어 들어감(바닥 3 cm 낮음)`, went && Math.abs(f - (y - 0.03)) < 0.02, `x=${(await pose(page)).x.toFixed(2)} feet=${f.toFixed(3)}`);
+      await setPose(page, { x: x1 - 0.35, z: a0 - 0.14, yaw: -Math.PI / 2, pitch: -0.81, feet: y - 0.03 });
+      await frames(page, 4);
+      await page.keyboard.press('KeyE');
+      const lit = await until(page, (k) => window.__room.state.get(`bath.${k}.light`) === true, id, 5000);
+      const level = await until(page, (k) => window.__room.bath.floors[k].lampLevel() > 0.99, id, 5000);
+      check(`${name} 화장실 스위치로 불을 켬`, lit && level);
+    }
+  } else check('화장실이 있음', false);
   // ── 집 앞 강변길과 가로등(2026-12-16): 길 두 갈래와 약 9 m마다 선 낮은 길등. 기둥에는 부딪혀요.
   const laneInfo = await page.evaluate(() => {
     const c = window.__room, L = c.lanes;

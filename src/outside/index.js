@@ -15,6 +15,7 @@ import { createFlag } from './flag.js';
 import { createStairwell } from './stairwell.js';
 import { createBuilding } from './building.js';
 import { createUnits } from './units.js';
+import { createBath } from './bath.js';
 import { createFerry, gridReader } from './ferry.js';
 import { createLanes } from './lanes.js';
 import { createLamps, lampSpots } from './lamps.js';
@@ -195,6 +196,24 @@ export function create(ctx) {
   } catch (e) {
     console.warn('빈 집을 만들지 못했어요:', e);
   }
+  // ── 화장실(2026-12-16): 침대 방 서쪽 바깥 남쪽 구석의 1~3층 화장실. 문과 스위치를 눌러야 해서 바깥 묶음 밖에 둬요.
+  let bath = null;
+  try {
+    bath = createBath(ctx, {
+      room: shading.room,
+      facade: shading.facade,
+      sides: { '2f': units?.api.floors['2f']?.material, '1f': units?.api.floors['1f']?.material },
+    });
+    bath.object3d.userData.skipGI = true;
+    bath.object3d.userData.noAO = true;
+    ctx.scene.add(bath.object3d);
+    footing.surfaces.push(...bath.surfaces);
+    footing.solids.push(bath.solid);
+    ctx.collision?.setOutside?.(footing);
+    ctx.bath = bath.api;
+  } catch (e) {
+    console.warn('화장실을 만들지 못했어요:', e);
+  }
   // ── 흙길과 가로등(2026-12-16): 사용자가 지도에 그린 길을 그려진 땅 위에 띠로 얹고, 약 9 m마다 등을 세워요.
   let lanes = null, lamps = null;
   try {
@@ -323,6 +342,7 @@ export function create(ctx) {
     flag?.update(dt);
     stairwell?.update(dt);
     units?.update(dt);
+    bath?.update(dt);
     ferry?.update(dt);
     sky.position.copy(ctx.camera.position);
     since += dt;

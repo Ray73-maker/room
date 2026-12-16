@@ -841,6 +841,18 @@ void main() {
     col = base * (0.93 + 0.07 * vnoise(uv * 23.0) + 0.05 * (hash12(floor(uv * 90.0)) - 0.5)) * light;
   } else if (m == 5.0) {
     col = base * (0.97 + 0.03 * vnoise(uv * 3.0)) * light;
+  } else if (m == 7.0) {
+    // 타일(화장실): 벽은 가로 60·세로 30 cm, 바닥은 30 cm 네모. 줄눈이 조금 어둡고 판마다 색이 살짝 달라요. 윤이 나요.
+    vec2 cell = horiz ? vec2(0.3, 0.3) : vec2(0.6, 0.3);
+    vec2 q = uv / cell;
+    vec2 f = fract(q);
+    float g = min(min(f.x, 1.0 - f.x) * cell.x, min(f.y, 1.0 - f.y) * cell.y);
+    float grout = 1.0 - smoothstep(0.0012, 0.0028 + dist * 0.0006, g);
+    float tile = 0.97 + 0.05 * hash12(floor(q) + 0.37);
+    col = mix(base * tile, base * (horiz ? 0.62 : 0.8), grout) * light;
+    vec3 V = normalize(vWorld - cameraPosition);
+    float fr = 0.04 + 0.5 * pow(1.0 - max(dot(-V, n), 0.0), 5.0);
+    col += fr * (uAmb * RECIPROCAL_PI * RECIPROCAL_PI * sky * 0.5 + 0.08 * light);
   } else {
     col = base * light;
   }

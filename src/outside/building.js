@@ -28,6 +28,8 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
   const W = B.windows, U = B.units;
   const sh = U.shell; // 아래층 겉 콘크리트 두께(그 안쪽 벽은 빈 집이 만들어요)
   const panes = []; // 투명 유리판: [axis, 자리, 바깥 쪽, a0, a1, y0, y1]
+  // 화장실 탑(2026-12-16, src/outside/bath.js)이 서쪽 면 남쪽(z bathN부터)에 붙어서, 그 자리의 겉 마감·처마·유리벽은 비워요.
+  const bathN = B.bath.inner.z0 - B.bath.wall - clad;
 
   const concrete = look(MAT.concrete, CONCRETE);
   const wood = look(MAT.wood, WOOD);
@@ -51,8 +53,8 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     { axis: 'z', at: xE, out: 1, a0: zN - clad, a1: zS1 + clad, ground: [zN - clad, zS1 - inset], holes: [f2(w2.east), g1(w1.east)] },
     { axis: 'x', at: zS1, out: 1, a0: xStep + clad, a1: xE + clad, inset: true, holes: [...roomWin('desk-south'), f2(w2.southDesk)] },
     { axis: 'z', at: xStep, out: 1, a0: zS1 + clad, a1: zS2 + clad, inset: true, holes: [] },
-    { axis: 'x', at: zS2, out: 1, a0: xW - clad, a1: xStep + clad, inset: true, holes: [f2(w2.southBed)] },
-    { axis: 'z', at: xW, out: -1, a0: zN - clad, a1: zS2 + clad, inset: true, holes: [...roomWin('bed-west'), f2(w2.west)] },
+    { axis: 'x', at: zS2, out: 1, a0: xW, a1: xStep + clad, inset: true, holes: [f2(w2.southBed)] },
+    { axis: 'z', at: xW, out: -1, a0: zN - clad, a1: bathN, inset: true, holes: [...roomWin('bed-west'), f2(w2.west)] },
   ];
   const inBand = (h, y0, y1) => h.y0 >= y0 - 1e-6 && h.y1 <= y1 + 1e-6;
   for (const f of faces) {
@@ -110,7 +112,7 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     { axis: 'x', at: gzS1, out: 1, a0: gxStep, a1: xE - wallIn },
     { axis: 'z', at: gxStep, out: 1, a0: gzS1, a1: gzS2 },
     { axis: 'x', at: gzS2, out: 1, a0: gx0, a1: gxStep },
-    { axis: 'z', at: gx0, out: -1, a0: zN + wallIn, a1: gzS2 },
+    { axis: 'z', at: gx0, out: -1, a0: zN + wallIn, a1: bathN },
   ];
   for (const s of store) {
     // t: 유리 면에서 바깥(+)·안쪽(-)으로 잰 거리
@@ -131,7 +133,7 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     pane(s.a0, s.a1, B.ground + 2.2, B.ground + 2.26, -0.04, 0.05, dark); // 문틀 높이 가로살
   }
   // 처마 밑면(나무)과 매입등
-  const under = [[xW, gx0, zN, zS2], [gx0, xStep, gzS2, zS2], [gxStep, xStep, gzS1, gzS2], [xStep, xE, gzS1, zS1]];
+  const under = [[xW, gx0, zN, bathN], [gx0 + clad, xStep, gzS2, zS2], [gxStep, xStep, gzS1, gzS2], [xStep, xE, gzS1, zS1]];
   for (const [x0, x1, z0, z1] of under) k.box(x0, x1, soffit - 0.025, soffit, z0, z1, wood);
   // 기단 윗켜: 처마 밑과 벽 밑(집 안은 빈 집의 바닥이 덮어요)
   for (const [x0, x1, z0, z1] of [...under, [gx0, xE, zN, zN + e], [xE - e, xE, zN + e, gzS1]]) k.box(x0, x1, low, B.ground, z0, z1, plinth);
@@ -139,7 +141,7 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     k.box(x - 0.07, x + 0.07, soffit - 0.03, soffit - 0.02, z - 0.07, z + 0.07, lampLook);
     lamps.push({ x, y: soffit - 0.15, z, radius: 5, color: [1.4, 1.05, 0.65], inside: false });
   };
-  for (const z of [0.8, 2.5, 4.2]) downlight((xW + gx0) / 2, z);
+  for (const z of [0.8, 1.8]) downlight((xW + gx0) / 2, z);
   for (const x of [1.2, 3.2]) downlight(x, (gzS1 + zS1) / 2);
   downlight(-1.6, (gzS2 + zS2) / 2);
   // 기둥(처마 모서리)
@@ -187,6 +189,8 @@ export function createBuilding(ctx, { material, glass: glassMaterial = null }) {
     group.add(paneMesh);
   }
   // 지도(src/ui/map.js)에 그리는 건물 윤곽(위에서 본 모양, 장면 좌표 [x, z])
-  const footprint = [[xW, zN], [xE, zN], [xE, zS1], [xStep, zS1], [xStep, zS2], [xW, zS2]];
+  // 위에서 본 건물 모양(지도, 나무 비키기). 서쪽 남쪽 구석에 화장실 탑이 붙어요.
+  const bathW = B.bath.inner.x0 - B.bath.wall - clad;
+  const footprint = [[xW, zN], [xE, zN], [xE, zS1], [xStep, zS1], [xStep, zS2], [bathW, zS2], [bathW, bathN], [xW, bathN]];
   return { object3d: group, lamps, footprint };
 }

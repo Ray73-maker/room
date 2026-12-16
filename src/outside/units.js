@@ -42,11 +42,10 @@ export function groundColumns(L) {
   const { xW, xE, zN, zS1, zS2, xStep } = buildingLines(L);
   const c = L.BUILDING.clad;
   return [
-    { x0: xW - c, x1: xW + 0.3, z0: zS2 - 0.3, z1: zS2 + c },
     { x0: xStep - 0.3, x1: xStep + c, z0: zS2 - 0.3, z1: zS2 + c },
     { x0: xE - 0.3, x1: xE + c, z0: zS1 - 0.3, z1: zS1 + c },
     { x0: xW - c, x1: xW + 0.3, z0: zN - c, z1: zN + 0.3 },
-    { x0: xW - c, x1: xW + 0.3, z0: 2.3, z1: 2.6 },
+    // 서쪽 남단과 z 2.3~2.6의 기둥은 화장실 탑(src/outside/bath.js)이 대신 받쳐요(2026-12-16).
   ];
 }
 
@@ -74,6 +73,11 @@ export function unitPlan(L) {
   const centre = (r) => ({ x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 });
   // 스위치는 방(3층)과 같은 자리에 둬요.
   const switchLike = (light) => L.SWITCHES.find((s) => s.light === light);
+  // 화장실 문 구멍(2026-12-16): 2층은 방과 같은 자리, 1층은 빈 집 서쪽 벽(src/outside/bath.js가 문틀과 문짝을 만들어요)
+  const BB = B.bath;
+  const bathDoor = L.DOORS.find((d) => d.id === 'bath');
+  const bathHole = (y, d) => ({ a0: d.a0, a1: d.a1, y0: y, y1: y + BB.door.head, kind: 'door', jamb: BB.door.jamb });
+  const bathZ0 = BB.inner.z0 - BB.wall; // 화장실 탑 북쪽 벽 바깥면(마감 전)
 
   // ── 2층: 방(3층)과 같은 평면
   const second = (() => {
@@ -89,7 +93,7 @@ export function unitPlan(L) {
       { id: 's-desk', axis: 'x', at: desk.z1, out: -1, a0: xStep - sh, a1: xE - sh, depth: t, block: out, room: 0, holes: [win(y, w.southDesk)] },
       { id: 'partition', axis: 'z', at: desk.x0, out: 1, a0: desk.z0, a1: desk.z1, depth: p, block: p, room: 0, both: 1, holes: [way] },
       { id: 'e-bed', axis: 'z', at: bed.x1, out: -1, a0: desk.z1, a1: bed.z1, depth: t, block: out, room: 1, holes: [] },
-      { id: 'west', axis: 'z', at: bed.x0, out: 1, a0: bed.z0, a1: bed.z1, depth: t, block: out, room: 1, holes: [win(y, w.west)] },
+      { id: 'west', axis: 'z', at: bed.x0, out: 1, a0: bed.z0, a1: bed.z1, depth: t, block: out, room: 1, holes: [win(y, w.west), bathHole(y, bathDoor)] },
       { id: 's-bed', axis: 'x', at: bed.z1, out: -1, a0: xW + sh, a1: xStep - sh, depth: t, block: out, room: 1, holes: [win(y, w.southBed)] },
     ];
     const sd = switchLike('desk-ceiling'), sb = switchLike('bed-ceiling');
@@ -131,13 +135,15 @@ export function unitPlan(L) {
       { id: 'n-core', axis: 'x', at: z0, out: 1, a0: C.x0, a1: C.x1, depth: e, block: e, room: 0, holes: [doorHole(y)] },
       { id: 'n-east', axis: 'x', at: z0, out: 1, a0: C.x1, a1: xE - sh, depth: t, block: out, room: 0, holes: [] },
       { id: 'east', axis: 'z', at: D.x1, out: -1, a0: z0, a1: gzS1 - rt, depth: t, block: out, room: 0, holes: [win(y, w.east)] },
+      // 화장실 쪽 벽: 서쪽 유리벽이 끝나는 곳부터 남쪽 유리벽까지, 화장실 문이 나 있어요.
+      { id: 'bath', axis: 'z', at: gx0, out: 1, a0: bathZ0 + sh, a1: gzS2, depth: sh, block: sh, room: 0, holes: [bathHole(y, BB.groundDoor)] },
     ];
     // 유리벽: 바닥에서 천장까지. out은 방 안쪽을 보는 쪽이에요. open은 처마에 가려 하늘이 덜 보이는 만큼 낮춰요.
     const glass = [
       { id: 'g-south', axis: 'x', at: gzS1, out: -1, a0: gxStep, a1: D.x1 },
       { id: 'g-step', axis: 'z', at: gxStep, out: -1, a0: gzS1, a1: gzS2 },
       { id: 'g-south-bed', axis: 'x', at: gzS2, out: -1, a0: gx0, a1: gxStep },
-      { id: 'g-west', axis: 'z', at: gx0, out: 1, a0: z0, a1: gzS2 },
+      { id: 'g-west', axis: 'z', at: gx0, out: 1, a0: z0, a1: bathZ0 - clad },
     ].map((g) => ({ ...g, y0: y, y1: ceil, open: 0.7, depth: B.groundInset }));
     const sd = switchLike('desk-ceiling');
     return {
@@ -157,9 +163,11 @@ export function unitPlan(L) {
       floors: [{ x0: gx0, x1: D.x1, z0, z1: gzS1 }, { x0: gx0, x1: gxStep, z0: gzS1, z1: gzS2 }],
       ceilings: [{ x0: gx0, x1: D.x1, z0, z1: gzS1 }, { x0: gx0, x1: gxStep, z0: gzS1, z1: gzS2 }],
       // 기단 윗면 전체(집 안과 처마 밑)를 디뎌요.
+      // 화장실 탑 자리(처마 밑 서쪽 z bathZ0~)는 화장실 바닥이 맡아요.
       surfaces: [
-        { x0: xW, x1: xE, z0: ln.zN, z1: ln.zS1, y },
-        { x0: xW, x1: xStep, z0: ln.zS1, z1: ln.zS2, y },
+        { x0: xW, x1: xE, z0: ln.zN, z1: bathZ0 - clad, y },
+        { x0: gx0, x1: xE, z0: bathZ0 - clad, z1: ln.zS1, y },
+        { x0: gx0, x1: xStep, z0: ln.zS1, z1: ln.zS2, y },
       ],
     };
   })();

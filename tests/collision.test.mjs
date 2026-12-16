@@ -371,6 +371,9 @@ test('아무렇게나 수천 걸음을 걸어도 장애물 안이나 건물 밖�
       const col = createCollision(layout, { guardLocked });
       col.setDynamic('door.exit', leaf(EXIT, 0));
       col.setDynamic('door.between', leaf(BETWEEN, 1));
+      // 화장실 문(2026-12-16)은 닫아 둬요. 문짝과 화장실 벽은 실제로는 src/outside/bath.js가 넣어요.
+      const bathDoor = DOORS.find((d) => d.id === 'bath');
+      if (bathDoor) col.setDynamic('door.bath', leaf(bathDoor, 0));
 
       let p = { x: PLAYER.start.x, z: PLAYER.start.z };
       let angle = rnd() * Math.PI * 2;
